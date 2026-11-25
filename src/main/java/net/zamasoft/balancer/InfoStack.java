@@ -108,6 +108,12 @@ class InfoStack {
 	/** The stack data. */
 	public Info[] data = new Info[10];
 
+	/** The number of svg elements on the stack. */
+	private int svg;
+
+	/** Told true when the first svg element is pushed and false when the last one is popped, or null. */
+	java.util.function.Consumer<Boolean> svgListener;
+
 	//
 	// Public methods
 	//
@@ -120,6 +126,9 @@ class InfoStack {
 			data = newarray;
 		}
 		data[top++] = info;
+		if (isSvg(info) && svg++ == 0 && svgListener != null) {
+			svgListener.accept(Boolean.TRUE);
+		}
 	} // push(Info)
 
 	/** Peeks at the top of the stack. */
@@ -129,8 +138,27 @@ class InfoStack {
 
 	/** Pops the top item off of the stack. */
 	public Info pop() {
-		return data[--top];
+		final Info info = data[--top];
+		if (isSvg(info) && --svg == 0 && svgListener != null) {
+			svgListener.accept(Boolean.FALSE);
+		}
+		return info;
 	} // pop():Info
+
+	/** Empties the stack. */
+	public void clear() {
+		top = 0;
+		if (svg != 0) {
+			svg = 0;
+			if (svgListener != null) {
+				svgListener.accept(Boolean.FALSE);
+			}
+		}
+	}
+
+	private static boolean isSvg(final Info info) {
+		return "svg".equalsIgnoreCase(info.qname.getLocalpart());
+	}
 
 	/**
 	 * Simple representation to make debugging easier

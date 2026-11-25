@@ -29,10 +29,46 @@ public class SAXParser extends AbstractSAXParser {
 		}
 	}
 
+	/**
+	 * neko's flag for an open svg element (2026-11-25). Its scanner reads a title start tag as markup while the flag is
+	 * set, and otherwise reads everything up to the title end tag as the title's text. Only neko's own tag balancer sets
+	 * the flag, and this configuration leaves that balancer out, so a self-closing {@code <title/>} inside an inline svg
+	 * (an icon of the Spring documentation) took the rest of the document as its text. {@link TagBalancer} sets it
+	 * instead; null when this version of neko has no such field.
+	 */
+	private static final java.lang.reflect.Field OPENED_SVG = openedSvg();
+
+	private static java.lang.reflect.Field openedSvg() {
+		try {
+			final java.lang.reflect.Field field = org.htmlunit.cyberneko.HTMLTagBalancer.class
+					.getDeclaredField("fOpenedSvg");
+			field.setAccessible(true);
+			return field.getType() == boolean.class ? field : null;
+		} catch (final ReflectiveOperationException | RuntimeException e) {
+			return null;
+		}
+	}
+
 	private static class BalancerHTMLConfiguration extends HTMLConfiguration {
+		/** neko's flag as its reset left it: true for a fragment parsed in an svg context. */
+		private boolean svgContext;
+
+		private void setOpenedSvg(final boolean open) {
+			try {
+				OPENED_SVG.setBoolean(this.getTagBalancer(), this.svgContext || open);
+			} catch (final IllegalAccessException e) {
+				throw new IllegalStateException(e);
+			}
+		}
+
 		protected void reset() throws XMLConfigurationException {
 			for (HTMLComponent component : this.getHtmlComponents()) {
 				component.reset(this);
+			}
+			try {
+				this.svgContext = OPENED_SVG != null && OPENED_SVG.getBoolean(this.getTagBalancer());
+			} catch (final IllegalAccessException e) {
+				throw new IllegalStateException(e);
 			}
 
 			XMLDocumentSource source = this.getDocumentScanner();
@@ -46,6 +82,9 @@ public class SAXParser extends AbstractSAXParser {
 			XMLDocumentFilter[] filters = (XMLDocumentFilter[]) this.getProperty(FILTERS);
 			if (filters != null) {
 				for (XMLDocumentFilter filter : filters) {
+					if (filter instanceof TagBalancer && OPENED_SVG != null) {
+						((TagBalancer) filter).setSvgListener(this::setOpenedSvg);
+					}
 					source.setDocumentHandler(filter);
 					filter.setDocumentSource(source);
 					source = filter;

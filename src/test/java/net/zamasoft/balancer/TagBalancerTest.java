@@ -178,6 +178,10 @@ class TagBalancerTest {
 			# A line feed right after the start tag of a textarea is dropped (the scanner drops it after a pre)
 			<textarea>&#10;x</textarea>y | <textarea>x</textarea>y
 			<textarea>&#10;</textarea>y | <textarea></textarea>y
+			# A self-closing title inside svg is an element; it took the rest of the document as its text (2026-11-25, Spring's documentation)
+			<p>a</p><svg><title/><path d="M0"/></svg><p>b</p> | <p>a</p><svg><title></title><path d="M0"></path></svg><p>b</p>
+			<svg><svg></svg><title/><g></g></svg><p>b</p> | <svg><svg></svg><title></title><g></g></svg><p>b</p>
+			<div><svg><title>t</title><title/></svg></div>b | <div><svg><title>t</title><title></title></svg></div>b
 			""")
 	void sameTreeAsChrome(final String html, final String chrome) throws Exception {
 		assertEquals(chrome, body("<!DOCTYPE html>", html, "legacy.xml"), "legacy.xml");

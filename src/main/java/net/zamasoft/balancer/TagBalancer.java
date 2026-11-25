@@ -183,6 +183,14 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		return this.fElementProps;
 	}
 
+	/**
+	 * Tells {@code listener} true when an svg element opens and false when the last open one closes (2026-11-25, see
+	 * {@link SAXParser}).
+	 */
+	void setSvgListener(final java.util.function.Consumer<Boolean> listener) {
+		this.fElementStack.svgListener = listener;
+	}
+
 	//
 	// HTMLComponent methods
 	//
@@ -282,7 +290,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	public void startDocument(XMLLocator locator, String encoding, NamespaceContext nscontext, Augmentations augs)
 			throws XNIException {
 		// reset state
-		this.fElementStack.top = 0;
+		this.fElementStack.clear();
 		this.fSeenAnything = false;
 		this.fSeenDoctype = false;
 		this.fSeenRootElement = false;
