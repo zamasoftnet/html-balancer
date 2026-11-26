@@ -182,6 +182,14 @@ class TagBalancerTest {
 			<p>a</p><svg><title/><path d="M0"/></svg><p>b</p> | <p>a</p><svg><title></title><path d="M0"></path></svg><p>b</p>
 			<svg><svg></svg><title/><g></g></svg><p>b</p> | <svg><svg></svg><title></title><g></g></svg><p>b</p>
 			<div><svg><title>t</title><title/></svg></div>b | <div><svg><title>t</title><title></title></svg></div>b
+			# The end tag of an element the balancer does not know closes the open one of its name, not the nearest unknown
+			# one: </svg> after an unclosed path closed only the path, and the rest of the document stayed in the svg
+			# (2026-11-26, Shopify's theme demo)
+			<p>a</p><svg><path d="M0"></svg><div>b</div> | <p>a</p><svg><path d="M0"></path></svg><div>b</div>
+			<svg><symbol id=x><path d="M0"></symbol></svg><div>b</div> | <svg><symbol id="x"><path d="M0"></path></symbol></svg><div>b</div>
+			<svg><linearGradient id=g><stop offset=0></linearGradient></svg>b | <svg><lineargradient id="g"><stop offset="0"></stop></lineargradient></svg>b
+			<x-a><x-b>t</x-a>u | <x-a><x-b>t</x-b></x-a>u
+			<x-a>t</x-b>u</x-a>v | <x-a>tu</x-a>v
 			""")
 	void sameTreeAsChrome(final String html, final String chrome) throws Exception {
 		assertEquals(chrome, body("<!DOCTYPE html>", html, "legacy.xml"), "legacy.xml");

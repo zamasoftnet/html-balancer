@@ -766,8 +766,10 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 				// Do not close the HEAD tag until content starts
 				break;
 			}
-			if (info.prop.code == prop.code) {
-				// Same tag
+			if (info.prop.code == prop.code && (prop.code != HTMLElements.UNKNOWN
+					|| info.qname.getRawname().equalsIgnoreCase(element.getRawname()))) {
+				// Same tag. Elements unknown here (svg, path, custom elements) share one code: they match by name
+				// (2026-11-26: </svg> after an unclosed <path> closed the path and left the svg open to the end)
 				close = this.fElementStack.top - i;
 				break;
 			}
