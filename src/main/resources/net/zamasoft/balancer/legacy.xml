@@ -996,7 +996,7 @@
 		</discardsOpen>
 	</tag>
 
-	<tag name="NOSCRIPT">
+	<tag name="NOSCRIPT" flags="HEAD">
 		<discardsOpen>
 			$ignore
 		</discardsOpen>

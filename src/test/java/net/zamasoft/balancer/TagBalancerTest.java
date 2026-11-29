@@ -216,4 +216,64 @@ class TagBalancerTest {
 	void tableClosesParagraphOutsideQuirksMode(final String doctype, final String chrome) throws Exception {
 		assertEquals(chrome, body(doctype, "<p>a<table><tr><td>b</table>c", "legacy.xml"));
 	}
+
+	/**
+	 * A noscript in the head, as pages load a style sheet late with a copy for no script (2026-11-30, real-site test
+	 * §22: MathWorld). It opened the body, and the body start tag after the head was dropped with its attributes: the
+	 * rules on the body's id and classes matched nothing. It stays in the head now, with the head elements and the empty
+	 * elements it holds; another element ends it and opens the body, so a noscript left open does not take the page. A
+	 * noscript in the body is an element of the body as before.
+	 */
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', textBlock = """
+			<head><noscript><link rel=stylesheet href=a.css></noscript></head><body id=topics class=k><p>x</p></body> | [id=topics class=k] <p>x</p>
+			<head><title>t</title><noscript><img src=p.gif></noscript></head><body class=k><p>x</p></body> | [class=k] <p>x</p>
+			<head><title>t</title></head><body id=a><noscript><p>n</p></noscript><p>x</p></body> | [id=a] <noscript><p>n</p></noscript><p>x</p>
+			<head><noscript><link rel=stylesheet href=a.css></head><div>d</div> | [] <div>d</div>
+			""")
+	void noscriptInHeadKeepsTheBodyTag(final String document, final String expected) throws Exception {
+		final StringBuilder out = new StringBuilder();
+		final boolean[] inBody = { false };
+		final SAXParser parser = new SAXParser();
+		final TagBalancer balancer = new TagBalancer();
+		balancer.setElementProps(ElementProps.getElementProps("legacy.xml"));
+		parser.setProperty("http://cyberneko.org/html/properties/filters",
+				new org.htmlunit.cyberneko.xerces.xni.parser.XMLDocumentFilter[] { balancer });
+		parser.setContentHandler(new DefaultHandler() {
+			@Override
+			public void startElement(final String uri, final String local, final String qName, final Attributes atts) {
+				final String name = qName.toLowerCase();
+				if (name.equals("body")) {
+					inBody[0] = true;
+					out.append('[');
+					for (int i = 0; i < atts.getLength(); i++) {
+						out.append(i == 0 ? "" : " ").append(atts.getQName(i).toLowerCase()).append('=')
+								.append(atts.getValue(i));
+					}
+					out.append("] ");
+				} else if (inBody[0]) {
+					out.append('<').append(name).append('>');
+				}
+			}
+
+			@Override
+			public void endElement(final String uri, final String local, final String qName) {
+				final String name = qName.toLowerCase();
+				if (name.equals("body")) {
+					inBody[0] = false;
+				} else if (inBody[0] && !VOID.contains(name)) {
+					out.append("</").append(name).append('>');
+				}
+			}
+
+			@Override
+			public void characters(final char[] ch, final int start, final int length) {
+				if (inBody[0]) {
+					out.append(ch, start, length);
+				}
+			}
+		});
+		parser.parse(new InputSource(new StringReader("<!DOCTYPE html><html>" + document + "</html>")));
+		assertEquals(expected, out.toString());
+	}
 }

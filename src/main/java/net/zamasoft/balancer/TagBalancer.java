@@ -365,6 +365,20 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		this.fDocumentHandler.processingInstruction(target, data, augs);
 	} // processingInstruction(String,XMLString,Augmentations)
 
+	/**
+	 * Whether the innermost open element is a head element that holds elements, such as a noscript in the head
+	 * (2026-11-30). An empty element in it (the pixel image of a tracker) stays there, in the head: it opened the body,
+	 * and the body start tag after the head was dropped with its attributes. Any other element opens the body as the
+	 * HTML Standard has it ("in head noscript" pops the noscript), or an unclosed noscript would take the page.
+	 */
+	private boolean inHeadContainer() {
+		if (this.fElementStack.top < 1 || !this.inHead()) {
+			return false;
+		}
+		final ElementProps.ElementProp parent = this.fElementStack.peek().prop;
+		return parent.is(ElementProps.FLAG_HEAD) && !parent.is(ElementProps.FLAG_EMPTY);
+	}
+
 	private boolean inHead() {
 		for (int i = this.fElementStack.top - 1; i >= 0; --i) {
 			Info parent = this.fElementStack.data[i];
@@ -435,7 +449,8 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 		// Supply the missing head
 		if (!this.fDocumentFragment && !this.fSeenBodyElement && !prop.is(ElementProps.FLAG_HEAD)
-				&& (this.fSeenHeadElement || prop.code != HTMLElements.UNKNOWN)) {
+				&& (this.fSeenHeadElement || prop.code != HTMLElements.UNKNOWN)
+				&& !(prop.is(ElementProps.FLAG_EMPTY) && this.inHeadContainer())) {
 			// Starting a non-head element implicitly opens body (the HTML Standard transition
 			// from "before head"/"in head" to "in body").
 			// Once head is established, move all elements, including unknown ones, into body as before
