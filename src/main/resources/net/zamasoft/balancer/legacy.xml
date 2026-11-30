@@ -1390,6 +1390,12 @@
 		</discardsOpen>
 	</tag>
 
+	<!-- A template may stand in the head, and whatever it holds stays in it (the HTML Standard's "in template"
+	     mode; its content is never drawn). Unknown here, it opened the body: the style sheets after an icon template
+	     in the head came after the body's start and were not applied (Starlight, 2026-11-30). -->
+	<tag name="TEMPLATE" flags="HEAD">
+	</tag>
+
 	<tag name="TITLE" flags="HEAD">
 		<discardsOpen>
 			$ignore

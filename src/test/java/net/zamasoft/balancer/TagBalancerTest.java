@@ -232,6 +232,26 @@ class TagBalancerTest {
 			<head><noscript><link rel=stylesheet href=a.css></head><div>d</div> | [] <div>d</div>
 			""")
 	void noscriptInHeadKeepsTheBodyTag(final String document, final String expected) throws Exception {
+		this.assertBody(document, expected);
+	}
+
+	/**
+	 * A template in the head keeps whatever it holds, and the style sheets after it stay in the head (2026-11-30,
+	 * real-site test §26: Starlight's icon template, Astro's documentation came out unstyled). A template in the body
+	 * is an element of the body.
+	 */
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', textBlock = """
+			<head><template id=t><svg><path d=M0/></svg></template><link rel=stylesheet href=a.css></head><body class=k><p>x</p></body> | [class=k] <p>x</p>
+			<head><template><div>t</div><p>u</p></template><title>x</title></head><body id=a><p>x</p></body> | [id=a] <p>x</p>
+			<head><title>t</title></head><body><template><p>t</p></template><p>x</p></body> | [] <template><p>t</p></template><p>x</p>
+			""")
+	void templateInHeadKeepsTheHead(final String document, final String expected) throws Exception {
+		this.assertBody(document, expected);
+	}
+
+	/** The body's attributes and the elements and text in it, after the balancer. */
+	private void assertBody(final String document, final String expected) throws Exception {
 		final StringBuilder out = new StringBuilder();
 		final boolean[] inBody = { false };
 		final SAXParser parser = new SAXParser();

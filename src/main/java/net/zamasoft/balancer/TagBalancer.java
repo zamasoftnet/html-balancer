@@ -379,6 +379,24 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		return parent.is(ElementProps.FLAG_HEAD) && !parent.is(ElementProps.FLAG_EMPTY);
 	}
 
+	/**
+	 * Whether a template in the head is open (2026-11-30). Whatever it holds stays in it, as in the HTML Standard's "in
+	 * template" mode (its content is never drawn): an icon template in the head opened the body, and the style sheets
+	 * after it came after the body's start and were not applied (Starlight's documentation).
+	 */
+	private boolean inHeadTemplate() {
+		for (int i = this.fElementStack.top - 1; i >= 0; --i) {
+			final short code = this.fElementStack.data[i].prop.code;
+			if (code == HTMLElements.TEMPLATE) {
+				return this.inHead();
+			}
+			if (code == HTMLElements.HEAD) {
+				return false;
+			}
+		}
+		return false;
+	}
+
 	private boolean inHead() {
 		for (int i = this.fElementStack.top - 1; i >= 0; --i) {
 			Info parent = this.fElementStack.data[i];
@@ -450,7 +468,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		// Supply the missing head
 		if (!this.fDocumentFragment && !this.fSeenBodyElement && !prop.is(ElementProps.FLAG_HEAD)
 				&& (this.fSeenHeadElement || prop.code != HTMLElements.UNKNOWN)
-				&& !(prop.is(ElementProps.FLAG_EMPTY) && this.inHeadContainer())) {
+				&& !(prop.is(ElementProps.FLAG_EMPTY) && this.inHeadContainer()) && !this.inHeadTemplate()) {
 			// Starting a non-head element implicitly opens body (the HTML Standard transition
 			// from "before head"/"in head" to "in body").
 			// Once head is established, move all elements, including unknown ones, into body as before
@@ -698,7 +716,8 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 				}
 			}
 			if (!this.fSeenBodyElement) {
-				if (parent.prop.is(ElementProps.FLAG_HEAD)) {
+				if (parent.prop.is(ElementProps.FLAG_HEAD) || this.inHeadTemplate()) {
+					// The text of a template in the head stays in it too (it was moved to the body's start)
 					this.fDocumentHandler.getDocumentHandler().characters(text, augs);
 					return;
 				}
