@@ -53,6 +53,17 @@ public class SAXParser extends AbstractSAXParser {
 		/** neko's flag as its reset left it: true for a fragment parsed in an svg context. */
 		private boolean svgContext;
 
+		/**
+		 * Whether the scanner reads what follows a self-closing script or iframe as markup (2026-12-07, see
+		 * {@link TagBalancer#emptyElement}). The scanner looks at these features right after it reports the start tag,
+		 * and the balancer turns them off again at the next start tag: a script with an end tag is read as text.
+		 */
+		private void honorSelfClosing(final boolean honor) {
+			final org.htmlunit.cyberneko.HTMLScanner scanner = this.getDocumentScanner();
+			scanner.setFeature(org.htmlunit.cyberneko.HTMLScanner.ALLOW_SELFCLOSING_SCRIPT, honor);
+			scanner.setFeature(org.htmlunit.cyberneko.HTMLScanner.ALLOW_SELFCLOSING_IFRAME, honor);
+		}
+
 		private void setOpenedSvg(final boolean open) {
 			try {
 				OPENED_SVG.setBoolean(this.getTagBalancer(), this.svgContext || open);
@@ -84,6 +95,9 @@ public class SAXParser extends AbstractSAXParser {
 				for (XMLDocumentFilter filter : filters) {
 					if (filter instanceof TagBalancer && OPENED_SVG != null) {
 						((TagBalancer) filter).setSvgListener(this::setOpenedSvg);
+					}
+					if (filter instanceof TagBalancer balancer) {
+						balancer.setSelfClosingListener(this::honorSelfClosing);
 					}
 					source.setDocumentHandler(filter);
 					filter.setDocumentSource(source);

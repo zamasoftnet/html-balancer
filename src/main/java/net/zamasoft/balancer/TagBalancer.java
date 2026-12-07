@@ -191,6 +191,20 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		this.fElementStack.svgListener = listener;
 	}
 
+	/** Told true when the scanner is to read what follows a self-closing script or iframe as markup, or null. */
+	private java.util.function.Consumer<Boolean> selfClosingListener;
+
+	/** Whether {@link #selfClosingListener} was last told true. */
+	private boolean selfClosingHonored;
+
+	/**
+	 * Tells {@code listener} true after a self-closing script or iframe, when neko's scanner is to read what follows
+	 * as markup, and false at the next start tag (2026-12-07, see {@link #emptyElement} and {@link SAXParser}).
+	 */
+	void setSelfClosingListener(final java.util.function.Consumer<Boolean> listener) {
+		this.selfClosingListener = listener;
+	}
+
 	//
 	// HTMLComponent methods
 	//
@@ -409,6 +423,11 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	/** Start element. */
 	public void startElement(final QName element, XMLAttributes attrs, final Augmentations augs) throws XNIException {
+		if (this.selfClosingHonored) {
+			// a script or an iframe after this one is read as text again (see emptyElement)
+			this.selfClosingHonored = false;
+			this.selfClosingListener.accept(Boolean.FALSE);
+		}
 		this.fSeenAnything = true;
 		this.normalizeAttributes(attrs);
 		final ElementProp prop = this.getElementProp(element);
@@ -632,14 +651,61 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		return new QName(null, tagName, tagName, null);
 	}
 
-	/** Empty element. */
+	/**
+	 * Empty element. An element written self-closing ends here, as in XHTML, but for the elements neko's scanner reads
+	 * up to their end tag as text (2026-12-07). The scanner went on reading so after this end, and the text it read
+	 * (the rest of the page, when no end tag came) was printed after the element: on Brevo's pricing page a
+	 * {@code <iframe .../>} of a tag manager in the head printed the page's markup on 34 pages, and a
+	 * {@code <script src="..."/>} printed the next script. A script and an iframe end here as before, and the scanner
+	 * is told to read what follows as markup ({@link #setSelfClosingListener}); the others, which the scanner cannot be
+	 * told, stay open, as the HTML Standard has every element but the void ones, and the text up to their end tag is
+	 * their content.
+	 */
 	public void emptyElement(final QName elem, XMLAttributes attrs, Augmentations augs) throws XNIException {
 		this.startElement(elem, attrs, augs);
 		final ElementProp prop = this.getElementProp(elem);
-		if (!prop.is(ElementProps.FLAG_EMPTY)) {
-			this.endElement(elem, augs);
+		if (prop.is(ElementProps.FLAG_EMPTY)) {
+			return;
+		}
+		final boolean honor;
+		if (this.readAsText(prop.code)) {
+			honor = this.selfClosingListener != null
+					&& (prop.code == HTMLElements.SCRIPT || prop.code == HTMLElements.IFRAME);
+			if (!honor) {
+				return;
+			}
+		} else {
+			honor = false;
+		}
+		this.endElement(elem, augs);
+		if (honor) {
+			this.selfClosingHonored = true;
+			this.selfClosingListener.accept(Boolean.TRUE);
 		}
 	} // emptyElement(QName,XMLAttributes,Augmentations)
+
+	/**
+	 * Whether neko's scanner reads the content of an element with this code up to its end tag as text (neko 4.21's
+	 * HTMLScanner: the script scanner, iframe, noframes and noembed, and its special elements; a title only outside an
+	 * svg, {@link SAXParser}). A noscript is read as markup (parse-noscript-content).
+	 */
+	private boolean readAsText(final short code) {
+		switch (code) {
+		case HTMLElements.SCRIPT:
+		case HTMLElements.IFRAME:
+		case HTMLElements.STYLE:
+		case HTMLElements.TEXTAREA:
+		case HTMLElements.XMP:
+		case HTMLElements.NOFRAMES:
+		case HTMLElements.NOEMBED:
+		case HTMLElements.PLAINTEXT:
+			return true;
+		case HTMLElements.TITLE:
+			return !this.fElementStack.hasSvg();
+		default:
+			return false;
+		}
+	}
 
 	/** Start CDATA section. */
 	public void startCDATA(Augmentations augs) throws XNIException {

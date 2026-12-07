@@ -156,6 +156,11 @@ class InfoStack {
 		}
 	}
 
+	/** Whether an svg element is on the stack. */
+	boolean hasSvg() {
+		return svg > 0;
+	}
+
 	private static boolean isSvg(final Info info) {
 		return "svg".equalsIgnoreCase(info.qname.getLocalpart());
 	}
