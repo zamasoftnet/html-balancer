@@ -126,6 +126,9 @@ class TagBalancerTest {
 			<div><p>x<a name="1"></p></div><div><p>y</p></div> | <div><p>x<a name="1"></a></p></div><div><p>y</p></div>
 			# ... but not after a table cell (a marker in the list of active formatting elements)
 			<table><tr><td><b>x</td><td>y</td></tr></table>z | <table><tbody><tr><td><b>x</b></td><td>y</td></tr></tbody></table>z
+			# A table written self-closing stays open and holds the rows that follow (mineral data sheets, copper4 round 24, 2026-12-09)
+			<table/><tr><td>a<td>b</table>c | <table><tbody><tr><td>a</td><td>b</td></tr></tbody></table>c
+			<table><tr><td><table width="95%"/><tr><td>x<td>y</table></td></tr></table> | <table><tbody><tr><td><table width="95%"><tbody><tr><td>x</td><td>y</td></tr></tbody></table></td></tr></tbody></table>
 			# The start tags of HTML5 block elements close an open p ("close a p element")
 			<p>a<section>b</section>c</p> | <p>a</p><section>b</section>c<p></p>
 			<p><span>x<nav>y</nav>z | <p><span>x</span></p><nav>y</nav>z

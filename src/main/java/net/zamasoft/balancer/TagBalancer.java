@@ -700,6 +700,12 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		if (prop.is(ElementProps.FLAG_EMPTY)) {
 			return;
 		}
+		if (prop.code == HTMLElements.TABLE) {
+			// A table written self-closing stays open, as in browsers, and holds the rows that follow (2026-12-09,
+			// copper4's real-site round 24, mineral data sheets: {@code <table width="95%"/>} inside a header cell
+			// ended there, the rows went to the outer table, and their values were pushed off the paper)
+			return;
+		}
 		final boolean honor;
 		if (this.readAsText(prop.code)) {
 			honor = this.selfClosingListener != null
