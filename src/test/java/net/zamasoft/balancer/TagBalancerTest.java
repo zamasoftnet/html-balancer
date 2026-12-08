@@ -113,6 +113,17 @@ class TagBalancerTest {
 			<div><b>bold</div>tail | <div><b>bold</b></div><b>tail</b>
 			<div><a href="#">x</div>y | <div><a href="#">x</a></div><a href="#">y</a>
 			<li><div><i>x</li>y | <li><div><i>x</i></div></li><i>y</i>
+			# ... before the next content, not before whitespace or a block (woodgears.ca, 2026-12-08: an unclosed a took in the next card, and the next a closed it)
+			<div><a href="1">x</div> <div><a href="2">y</a></div> | <div><a href="1">x</a></div> <div><a href="2">y</a></div>
+			<div><b>x</div><p>y</p> | <div><b>x</b></div><p><b>y</b></p>
+			<div><b>x</div> <span>y</span> | <div><b>x</b></div> <b><span>y</span></b>
+			<div><b>x</div></b>y | <div><b>x</b></div>y
+			# ... not after a table or into a cell, and inner ones come back inside outer ones (codex review, 2026-12-08)
+			<table><tr><td><p><b>x</p></td></tr></table>y | <table><tbody><tr><td><p><b>x</b></p></td></tr></tbody></table>y
+			<table><tr><td><p><b>x</p><td>y</table> | <table><tbody><tr><td><p><b>x</b></p></td><td>y</td></tr></tbody></table>
+			<div><code><h2><i>x</h2></div>y | <div><code><h2><i>x</i></h2></code></div><code><i>y</i></code>
+			# ... but not an a without href (a link target; ipsj.or.jp's <a name="1"> in the round 22 A/B)
+			<div><p>x<a name="1"></p></div><div><p>y</p></div> | <div><p>x<a name="1"></a></p></div><div><p>y</p></div>
 			# ... but not after a table cell (a marker in the list of active formatting elements)
 			<table><tr><td><b>x</td><td>y</td></tr></table>z | <table><tbody><tr><td><b>x</b></td><td>y</td></tr></tbody></table>z
 			# The start tags of HTML5 block elements close an open p ("close a p element")

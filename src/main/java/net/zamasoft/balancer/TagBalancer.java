@@ -143,6 +143,23 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	/** True if seen anything. Important for xml declaration. */
 	protected boolean fSeenAnything;
 
+	/**
+	 * Formatting elements a block end tag closed, reopened before the next content rather than at once, as the HTML
+	 * Standard's "reconstruct the active formatting elements" does (2026-12-08, real-site round 22, woodgears.ca:
+	 * {@code <div class=col3><a href=x><img>text</div>} and the next {@code <div class=col3><a href=y>}. Reopened at
+	 * once, the a took in the next div, and the next a, which closes an open a, closed that div too: its picture and
+	 * caption went out of their card). Whitespace and the start of a block do not reopen them (whitespace does in the
+	 * HTML Standard; nothing of it is seen), the start tag of an element that would close one drops it, as the adoption
+	 * agency algorithm takes an a out of the list, and anything else reopens them first, as before.
+	 */
+	private List<Info> pendingFormatting;
+
+	/** The block starts that leave {@link #pendingFormatting} for their content (the HTML Standard does not reconstruct for them). */
+	private static final java.util.Set<String> DEFERRING_BLOCKS = java.util.Set.of("address", "article", "aside",
+			"blockquote", "center", "details", "dialog", "div", "dl", "fieldset", "figcaption", "figure", "footer",
+			"h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "main", "menu", "nav", "ol", "p", "pre",
+			"search", "section", "summary", "ul");
+
 	/** True if the document type declaration has been seen. */
 	protected boolean fSeenDoctype;
 
@@ -306,6 +323,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		// reset state
 		this.fElementStack.clear();
 		this.fSeenAnything = false;
+		this.pendingFormatting = null;
 		this.fSeenDoctype = false;
 		this.fSeenRootElement = false;
 		this.fSeenHeadElement = false;
@@ -341,6 +359,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	/** End document. */
 	public void endDocument(Augmentations augs) throws XNIException {
+		this.pendingFormatting = null;
 		// handle empty document
 		if (!this.fSeenBodyElement && !this.fDocumentFragment) {
 			final QName body = this.createQName("body");
@@ -431,6 +450,20 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		this.fSeenAnything = true;
 		this.normalizeAttributes(attrs);
 		final ElementProp prop = this.getElementProp(element);
+		if (this.pendingFormatting != null && dropsPendingFormatting(prop.code)) {
+			this.pendingFormatting = null;
+		}
+		if (this.pendingFormatting != null) {
+			if (prop.contains(ElementProps.SET_OPEN_CLOSES)) {
+				this.pendingFormatting.removeIf(info -> prop.contains(ElementProps.SET_OPEN_CLOSES, info.prop.code));
+			}
+			final String local = element.getLocalpart() == null ? element.getRawname() : element.getLocalpart();
+			if (this.pendingFormatting.isEmpty()) {
+				this.pendingFormatting = null;
+			} else if (local == null || !DEFERRING_BLOCKS.contains(local.toLowerCase(java.util.Locale.ROOT))) {
+				this.reopenPendingFormatting();
+			}
+		}
 
 		if (prop.code == HTMLElements.HTML) {
 			if (this.fSeenRootElement) {
@@ -796,9 +829,23 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			}
 		}
 
+		if (this.pendingFormatting != null && !isWhitespace(text)) {
+			this.reopenPendingFormatting();
+		}
+
 		// call handler
 		this.fDocumentHandler.characters(text, augs);
 	} // characters(XMLString,Augmentations)
+
+	/** Reopens the formatting elements a block end tag closed (see {@link #pendingFormatting}). */
+	private void reopenPendingFormatting() {
+		final List<Info> pending = this.pendingFormatting;
+		this.pendingFormatting = null;
+		for (int i = pending.size() - 1; i >= 0; --i) {
+			final Info info = pending.get(i);
+			this.startElement(info.qname, info.atts, null);
+		}
+	}
 
 	/** Ignorable whitespace. */
 	public void ignorableWhitespace(XMLString text, Augmentations augs) throws XNIException {
@@ -809,6 +856,23 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	public void endElement(QName element, final Augmentations augs) throws XNIException {
 		// get element information
 		ElementProp prop = this.getElementProp(element);
+		if (this.pendingFormatting != null && dropsPendingFormatting(prop.code)) {
+			this.pendingFormatting = null;
+		}
+		if (this.pendingFormatting != null) {
+			// The end tag of a formatting element not yet reopened removes it, as the HTML Standard's adoption agency
+			// does with an element in the list of active formatting elements but not in the stack. Other end tags leave
+			// them waiting for content (an empty one no longer follows a closed paragraph).
+			for (int i = 0; i < this.pendingFormatting.size(); ++i) {
+				if (this.pendingFormatting.get(i).prop.code == prop.code) {
+					this.pendingFormatting.remove(i);
+					if (this.pendingFormatting.isEmpty()) {
+						this.pendingFormatting = null;
+					}
+					return;
+				}
+			}
+		}
 
 		if (prop.code == HTMLElements.HTML || prop.code == HTMLElements.HEAD) {
 			// Do not close the HTML tag until DocumentEnd
@@ -959,6 +1023,24 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			continueTags.add(info);
 		}
 		if (continueTags != null) {
+			if (!formattingEnd) {
+				// An a without href is a link target: it does not come back. Chrome reopens it at the next character,
+				// whitespace included, around the blocks after it; waiting for text put it inside them instead, where
+				// ".c-body a { color: ... }" turned the rest of the document into link color (2026-12-08, round 22's
+				// A/B, ipsj.or.jp: an unclosed <a name="1">)
+				continueTags.removeIf(info -> info.prop.code == HTMLElements.A && info.atts != null
+						&& info.atts.getValue("href") == null);
+				if (continueTags.isEmpty()) {
+					return;
+				}
+				// Those still waiting were closed inside these: they come back inside them (reopened last first)
+				if (this.pendingFormatting != null) {
+					this.pendingFormatting.addAll(continueTags);
+				} else {
+					this.pendingFormatting = continueTags;
+				}
+				return;
+			}
 			for (int i = continueTags.size() - 1; i >= 0; --i) {
 				Info info = (Info) continueTags.get(i);
 				this.startElement(info.qname, info.atts, null);
@@ -1109,6 +1191,33 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	 * False for the end tags that clear the list of active formatting elements up to the last marker (td, th,
 	 * caption, table, applet, marquee, object): formatting elements opened inside them do not come back after them.
 	 */
+	/**
+	 * The start and end tags of table parts and of the markers drop the formatting elements waiting for content
+	 * ({@link #pendingFormatting}): a cell does not take them in, and one closed inside a cell does not go on after the
+	 * table (codex review of round 22, 2026-12-08: {@code <td><p><b style="display:none">x</p></td></table>VISIBLE} hid
+	 * VISIBLE; before the lazy reopening the b came back inside the cell and its end closed it).
+	 */
+	private static boolean dropsPendingFormatting(final short code) {
+		switch (code) {
+		case HTMLElements.TABLE:
+		case HTMLElements.CAPTION:
+		case HTMLElements.COLGROUP:
+		case HTMLElements.COL:
+		case HTMLElements.TBODY:
+		case HTMLElements.THEAD:
+		case HTMLElements.TFOOT:
+		case HTMLElements.TR:
+		case HTMLElements.TD:
+		case HTMLElements.TH:
+		case HTMLElements.APPLET:
+		case HTMLElements.MARQUEE:
+		case HTMLElements.OBJECT:
+			return true;
+		default:
+			return false;
+		}
+	}
+
 	protected static boolean reopensFormattingAfter(final short code) {
 		switch (code) {
 		case HTMLElements.TD:
