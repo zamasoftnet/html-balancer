@@ -1325,11 +1325,12 @@
 		<openCloses>
 			$cell
 		</openCloses>
+		<!-- An end tag of a cell stops at a table (2026-12-09, see html4.xml) -->
 		<closeCloses>
-			$all
+			$all,-TABLE
 		</closeCloses>
 		<stopCloseBy>
-			TR
+			TR,TABLE
 		</stopCloseBy>
 		<discardsOpen>
 			$ignore,-COL,-COLGROUP,-TD,-TH,-TR
@@ -1366,11 +1367,12 @@
 		<openCloses>
 			$cell
 		</openCloses>
+		<!-- An end tag of a cell stops at a table (2026-12-09, see html4.xml) -->
 		<closeCloses>
-			$all
+			$all,-TABLE
 		</closeCloses>
 		<stopCloseBy>
-			TR
+			TR,TABLE
 		</stopCloseBy>
 		<discardsOpen>
 			$ignore,-COL,-COLGROUP,-TD,-TH,-TR

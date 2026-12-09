@@ -401,7 +401,9 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	/**
 	 * Whether the innermost open element is a head element that holds elements, such as a noscript in the head
 	 * (2026-11-30). An empty element in it (the pixel image of a tracker) stays there, in the head: it opened the body,
-	 * and the body start tag after the head was dropped with its attributes. Any other element opens the body as the
+	 * and the body start tag after the head was dropped with its attributes. So does an iframe (2026-12-09, COPPER's
+	 * real-site round 30, tkfd.or.jp: the iframe of Google Tag Manager opened the body, and the style sheets after it
+	 * came too late for the root; the navy of the header, a custom property of :root, was lost). Any other element opens the body as the
 	 * HTML Standard has it ("in head noscript" pops the noscript), or an unclosed noscript would take the page.
 	 */
 	private boolean inHeadContainer() {
@@ -520,7 +522,8 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		// Supply the missing head
 		if (!this.fDocumentFragment && !this.fSeenBodyElement && !prop.is(ElementProps.FLAG_HEAD)
 				&& (this.fSeenHeadElement || prop.code != HTMLElements.UNKNOWN)
-				&& !(prop.is(ElementProps.FLAG_EMPTY) && this.inHeadContainer()) && !this.inHeadTemplate()) {
+				&& !((prop.is(ElementProps.FLAG_EMPTY) || prop.code == HTMLElements.IFRAME) && this.inHeadContainer())
+				&& !this.inHeadTemplate()) {
 			// Starting a non-head element implicitly opens body (the HTML Standard transition
 			// from "before head"/"in head" to "in body").
 			// Once head is established, move all elements, including unknown ones, into body as before
@@ -821,8 +824,10 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 				}
 			}
 			if (!this.fSeenBodyElement) {
-				if (parent.prop.is(ElementProps.FLAG_HEAD) || this.inHeadTemplate()) {
-					// The text of a template in the head stays in it too (it was moved to the body's start)
+				if (parent.prop.is(ElementProps.FLAG_HEAD) || this.inHeadTemplate()
+						|| (parent.prop.code == HTMLElements.IFRAME && this.inHead())) {
+					// The text of a template in the head stays in it too (it was moved to the body's start), and so
+					// does the fallback text of an iframe kept in the head (2026-12-09, codex review)
 					this.fDocumentHandler.getDocumentHandler().characters(text, augs);
 					return;
 				}

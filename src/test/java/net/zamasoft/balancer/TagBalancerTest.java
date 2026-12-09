@@ -129,6 +129,8 @@ class TagBalancerTest {
 			# A table written self-closing stays open and holds the rows that follow (mineral data sheets, copper4 round 24, 2026-12-09)
 			<table/><tr><td>a<td>b</table>c | <table><tbody><tr><td>a</td><td>b</td></tr></tbody></table>c
 			<table><tr><td><table width="95%"/><tr><td>x<td>y</table></td></tr></table> | <table><tbody><tr><td><table width="95%"><tbody><tr><td>x</td><td>y</td></tr></tbody></table></td></tr></tbody></table>
+			# An end tag of a cell stops at a table: a stray </td> in a th of a nested table closed the outer cell (copper4 round 28, 2026-12-09, drps.ed.ac.uk)
+			<table><tr><td>a<table><tr><th>h</td></th></tr></table>b</td><td>c</td></tr></table> | <table><tbody><tr><td>a<table><tbody><tr><th>h</th></tr></tbody></table>b</td><td>c</td></tr></tbody></table>
 			# The start tags of HTML5 block elements close an open p ("close a p element")
 			<p>a<section>b</section>c</p> | <p>a</p><section>b</section>c<p></p>
 			<p><span>x<nav>y</nav>z | <p><span>x</span></p><nav>y</nav>z
@@ -242,6 +244,8 @@ class TagBalancerTest {
 	@CsvSource(delimiter = '|', textBlock = """
 			<head><noscript><link rel=stylesheet href=a.css></noscript></head><body id=topics class=k><p>x</p></body> | [id=topics class=k] <p>x</p>
 			<head><title>t</title><noscript><img src=p.gif></noscript></head><body class=k><p>x</p></body> | [class=k] <p>x</p>
+			<head><noscript><iframe src=g.html height=0></iframe></noscript><style>p{}</style></head><body class=k><p>x</p></body> | [class=k] <p>x</p>
+			<head><noscript><iframe>FALLBACK <b>b</b></iframe></noscript></head><body class=k><p>x</p></body> | [class=k] <p>x</p>
 			<head><title>t</title></head><body id=a><noscript><p>n</p></noscript><p>x</p></body> | [id=a] <noscript><p>n</p></noscript><p>x</p>
 			<head><noscript><link rel=stylesheet href=a.css></head><div>d</div> | [] <div>d</div>
 			""")

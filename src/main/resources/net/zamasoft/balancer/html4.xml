@@ -1249,11 +1249,14 @@
 		<openCloses>
 			$cell
 		</openCloses>
+		<!-- An end tag of a cell stops at a table: a stray </td> in a cell of a nested table closed the cell of the
+		     outer table (2026-12-09, COPPER's real-site round 28, www.drps.ed.ac.uk: "<th>Availability</td></th>";
+		     the HTML Standard ignores an end tag without that cell in table scope) -->
 		<closeCloses>
-			$all
+			$all,-TABLE
 		</closeCloses>
 		<stopCloseBy>
-			TR
+			TR,TABLE
 		</stopCloseBy>
 		<discardsOpen>
 			$ignore,-COL,-COLGROUP,-TD,-TH,-TR
@@ -1290,11 +1293,14 @@
 		<openCloses>
 			$cell
 		</openCloses>
+		<!-- An end tag of a cell stops at a table: a stray </td> in a cell of a nested table closed the cell of the
+		     outer table (2026-12-09, COPPER's real-site round 28, www.drps.ed.ac.uk: "<th>Availability</td></th>";
+		     the HTML Standard ignores an end tag without that cell in table scope) -->
 		<closeCloses>
-			$all
+			$all,-TABLE
 		</closeCloses>
 		<stopCloseBy>
-			TR
+			TR,TABLE
 		</stopCloseBy>
 		<discardsOpen>
 			$ignore,-COL,-COLGROUP,-TD,-TH,-TR
