@@ -962,7 +962,11 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 				continue;
 			}
 			if (prop.contains(ElementProps.SET_STOP_CLOSE_BY)
-					&& prop.contains(ElementProps.SET_STOP_CLOSE_BY, info.prop.code)) {
+					&& prop.contains(ElementProps.SET_STOP_CLOSE_BY, info.prop.code)
+					// A button bounds only the p a start tag closes ("p in button scope"); an end tag goes through it,
+					// as the HTML Standard's default scope does (2026-12-14, measured round 51 of COPPER 4, echostar.com:
+					// a <button> closed by </a> stayed open, and the rest of the page went into the clipped navigation)
+					&& info.prop.code != HTMLElements.BUTTON) {
 				// Stop searching
 				break;
 			}

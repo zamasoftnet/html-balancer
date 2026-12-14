@@ -178,6 +178,14 @@ class TagBalancerTest {
 			<button><label>a<input></label></button>z | <button><label>a<input></label></button>z
 			<button>a<button>b</button>c | <button>a</button><button>b</button>c
 			<p><button>a<p>b</button>c | <p><button>a<p>b</p></button>c</p>
+			# An end tag goes through an open button, except a p's (echostar.com: <button>..</a> took the rest of the page)
+			<div><button>a</a></div>b | <div><button>a</button></div>b
+			<div><div><button>a</div></div>b | <div><div><button>a</button></div></div>b
+			<section><button>a</section>b | <section><button>a</button></section>b
+			<ul><li><button>a</ul>b | <ul><li><button>a</button></li></ul>b
+			<h2><button>a</h2>b | <h2><button>a</button></h2>b
+			<dl><dt><button>a</dl>b | <dl><dt><button>a</button></dt></dl>b
+			<li><button>a</li>b | <li><button>a</button></li>b
 			# A block start tag leaves code, label, cite, kbd, var ... open; it closes only a p (react.dev's code blocks)
 			<code class=x><div>a</div><div>b</div></code>z | <code class="x"><div>a</div><div>b</div></code>z
 			<label>u<div>x</div>v</label>w | <label>u<div>x</div>v</label>w
