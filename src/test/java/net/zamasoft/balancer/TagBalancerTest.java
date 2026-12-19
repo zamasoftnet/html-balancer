@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.StringReader;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.xml.sax.Attributes;
@@ -44,6 +45,11 @@ class TagBalancerTest {
 	 * switches at the body start tag, as foliojet's ForeignContentFilter does.
 	 */
 	private static String body(final String doctype, final String html, final String config) throws Exception {
+		return serializeBody(doctype + "<html><head></head><body>" + html + "</body></html>", config, false);
+	}
+
+	private static String serializeBody(final String document, final String config, final boolean includeBodyAttributes)
+			throws Exception {
 		final StringBuilder out = new StringBuilder();
 		final boolean[] inBody = { false };
 		final SAXParser parser = new SAXParser();
@@ -69,6 +75,14 @@ class TagBalancerTest {
 				final String name = qName.toLowerCase();
 				if (name.equals("body")) {
 					inBody[0] = true;
+					if (includeBodyAttributes) {
+						out.append('[');
+						for (int i = 0; i < atts.getLength(); i++) {
+							out.append(i == 0 ? "" : " ").append(atts.getQName(i).toLowerCase()).append('=')
+									.append(atts.getValue(i));
+						}
+						out.append("] ");
+					}
 				} else if (inBody[0]) {
 					out.append('<').append(name);
 					for (int i = 0; i < atts.getLength(); i++) {
@@ -96,8 +110,7 @@ class TagBalancerTest {
 				}
 			}
 		});
-		parser.parse(new InputSource(
-				new StringReader(doctype + "<html><head></head><body>" + html + "</body></html>")));
+		parser.parse(new InputSource(new StringReader(document)));
 		return out.toString();
 	}
 
@@ -221,6 +234,33 @@ class TagBalancerTest {
 		assertEquals(chrome, body("<!DOCTYPE html>", html, "legacy.xml>html4.xml"), "legacy.xml, html4.xml from body");
 	}
 
+	// The balancer keeps the nested links so each div still ends at its own end tag (2026-12-19, propakistani.pk).
+	private static final String AUTHOR_BOX = "<div id=\"post-author\"><div class=\"author-box\"><a href=\"/author/x/\">"
+			+ "<div class=\"author-img\"></div><div><div class=\"author-name\"><h6>NAME</h6>"
+			+ "<a class=\"facebook\" href=\"f\">F</a><a class=\"twitter\" href=\"t\">T</a></div>"
+			+ "<div class=\"author-bio\"><p>BIO</p></div></div></a></div>"
+			+ "<div class=\"count-wrap\"><div class=\"share-count\"><h3>0</h3><p>Shares</p></div></div>"
+			+ "<div class=\"social-share\"><a href=\"s\">S</a></div></div><p>AFTER</p>";
+
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', value = {
+			AUTHOR_BOX + " | " + AUTHOR_BOX,
+			"<a href=x><div><a href=y>Y</a></div>Z</a> | <a href=\"x\"><div><a href=\"y\">Y</a></div>Z</a>",
+			"<p><a href=x>1<a href=y>2</a></p> | <p><a href=\"x\">1</a><a href=\"y\">2</a></p>",
+			"<a href=x><b>1<a href=y>2</a></b></a> | <a href=\"x\"><b>1</b></a><a href=\"y\">2</a>",
+			"<table><tr><td><a href=x><div><a href=y>Y</a></div>Z</a></td></tr></table>"
+					+ " | <table><tbody><tr><td><a href=\"x\"><div><a href=\"y\">Y</a></div>Z</a></td></tr></tbody></table>",
+			"<ul><li><a href=x><div><a href=y>Y</a></div>Z</a></li></ul>"
+					+ " | <ul><li><a href=\"x\"><div><a href=\"y\">Y</a></div>Z</a></li></ul>",
+			"<a><section><a><span>1<a>2</a></section>Z</a> | <a><section><a><span>1</span></a><a>2</a></section>Z</a>",
+			"<nobr><p><nobr>Y</nobr></p>Z</nobr> | <nobr><p><nobr>Y</nobr></p>Z</nobr>",
+			"<nobr>1<nobr>2</nobr> | <nobr>1</nobr><nobr>2</nobr>" })
+	void nestedLinksAndNobrKeepInterveningBlocks(final String html, final String expected) throws Exception {
+		assertEquals(expected, body("<!DOCTYPE html>", html, "legacy.xml"), "legacy.xml");
+		assertEquals(expected, body("<!DOCTYPE html>", html, "html4.xml"), "html4.xml");
+		assertEquals(expected, body("<!DOCTYPE html>", html, "legacy.xml>html4.xml"), "legacy.xml, html4.xml from body");
+	}
+
 	/**
 	 * Only in quirks mode does a table leave an open p open. The mode comes from the doctype as the HTML Standard
 	 * derives it (Chrome 151's document.compatMode: BackCompat for none, HTML 4.01 Transitional without a system
@@ -261,6 +301,52 @@ class TagBalancerTest {
 		this.assertBody(document, expected);
 	}
 
+	/** A tracking pixel inside a p in a head noscript cost the body its class (2026-12-19, mdw.ac.at). */
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', value = {
+			"<head><p>one</p></head><body id=a class=boxed><p>two</p> | [id=a class=boxed] <p>one</p><p>two</p>",
+			"<head><div id=d><img src=x></div></head><body class=k>y | [class=k] <div id=\"d\"><img src=\"x\"></div>y",
+			"<head><img src=x> <img src=y></head><body class=k>z | [class=k] <img src=\"x\"> <img src=\"y\">z",
+			"<head><noscript><p><img src=x.png alt=\"\"></p></noscript> <style>.boxed .t{color:red}</style>"
+					+ "<link href=a.css></head><body class=boxed><p class=t>TEXT</p>"
+					+ " | [class=boxed] <p><img src=\"x.png\" alt=\"\"></p> <style>.boxed .t{color:red}</style>"
+					+ "<link href=\"a.css\"><p class=\"t\">TEXT</p>",
+			"<head><style>.boxed .t{color:red}</style></head><body class=boxed><p class=t>TEXT</p>"
+					+ " | [class=boxed] <p class=\"t\">TEXT</p>",
+			"<head><p></p><script src=\"x\"/><img></head><body class=k>y | [class=k] <p></p><script src=\"x\"></script><img>y",
+			"<head><div><b>a</b></head><body class=k>b</div><body class=other>c | [class=k] <div><b>a</b>b</div>c",
+			"<head><p><img src=x></p></head> | [] <p><img src=\"x\"></p>" })
+	void implicitBodyGetsTheBodyTagAttributes(final String document, final String expected) throws Exception {
+		this.assertBody(document, expected);
+		assertEquals(expected,
+				serializeBody("<!DOCTYPE html><html>" + document + "</html>", "legacy.xml>html4.xml", true));
+	}
+
+	@Test
+	void longTextWithoutABodyTagStreams() throws Exception {
+		final String text = new String(new char[32768]).replace('\0', 'x');
+		final String document = "<head></head><div><p>first</p><p>" + text + "</p></div>";
+		final String expected = "[] <div><p>first</p><p>" + text + "</p></div>";
+		this.assertBody(document, expected);
+		// By now the body has already been emitted, even without an end-of-document event.
+		this.assertBody(document + "<body class=late>tail", expected + "tail");
+	}
+
+	@Test
+	void styleTextDoesNotCountAsBodyText() throws Exception {
+		final String prefix = "<img><style>" + new String(new char[1024]).replace('\0', 'x') + "</style>";
+		this.assertBody("<head>" + prefix + "</head><body class=k>y", "[class=k] " + prefix + "y");
+	}
+
+	@Test
+	void emptyElementsAloneAlsoBoundTheWaitForBody() throws Exception {
+		final StringBuilder images = new StringBuilder();
+		for (int i = 0; i < 1024; ++i) {
+			images.append("<img>");
+		}
+		this.assertBody("<head>" + images + "</head><body class=late>tail", "[] " + images + "tail");
+	}
+
 	/**
 	 * A template in the head keeps whatever it holds, and the style sheets after it stay in the head (2026-11-30,
 	 * real-site test §26: Starlight's icon template, Astro's documentation came out unstyled). A template in the body
@@ -278,48 +364,6 @@ class TagBalancerTest {
 
 	/** The body's attributes and the elements and text in it, after the balancer. */
 	private void assertBody(final String document, final String expected) throws Exception {
-		final StringBuilder out = new StringBuilder();
-		final boolean[] inBody = { false };
-		final SAXParser parser = new SAXParser();
-		final TagBalancer balancer = new TagBalancer();
-		balancer.setElementProps(ElementProps.getElementProps("legacy.xml"));
-		parser.setProperty("http://cyberneko.org/html/properties/filters",
-				new org.htmlunit.cyberneko.xerces.xni.parser.XMLDocumentFilter[] { balancer });
-		parser.setContentHandler(new DefaultHandler() {
-			@Override
-			public void startElement(final String uri, final String local, final String qName, final Attributes atts) {
-				final String name = qName.toLowerCase();
-				if (name.equals("body")) {
-					inBody[0] = true;
-					out.append('[');
-					for (int i = 0; i < atts.getLength(); i++) {
-						out.append(i == 0 ? "" : " ").append(atts.getQName(i).toLowerCase()).append('=')
-								.append(atts.getValue(i));
-					}
-					out.append("] ");
-				} else if (inBody[0]) {
-					out.append('<').append(name).append('>');
-				}
-			}
-
-			@Override
-			public void endElement(final String uri, final String local, final String qName) {
-				final String name = qName.toLowerCase();
-				if (name.equals("body")) {
-					inBody[0] = false;
-				} else if (inBody[0] && !VOID.contains(name)) {
-					out.append("</").append(name).append('>');
-				}
-			}
-
-			@Override
-			public void characters(final char[] ch, final int start, final int length) {
-				if (inBody[0]) {
-					out.append(ch, start, length);
-				}
-			}
-		});
-		parser.parse(new InputSource(new StringReader("<!DOCTYPE html><html>" + document + "</html>")));
-		assertEquals(expected, out.toString());
+		assertEquals(expected, serializeBody("<!DOCTYPE html><html>" + document + "</html>", "legacy.xml", true));
 	}
 }

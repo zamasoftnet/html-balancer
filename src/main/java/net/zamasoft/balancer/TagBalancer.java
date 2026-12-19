@@ -188,6 +188,85 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	private XNIRecorder fRecorder = new XNIRecorder();
 
+	/**
+	 * On mdw.ac.at (2026-12-19) a p in a head noscript opened the body before its class was known.
+	 * Defer the implicit start until the body token supplies its attributes. An implicit body has
+	 * no attributes, so every attribute on that token is missing. Replay the input through the
+	 * balancer after the earlier output in fRecorder: the handler can switch nesting rules at body.
+	 */
+	private PendingBody pendingBody;
+
+	private static final class PendingBody extends XNIRecorder {
+		// Budget in UTF-16 code units, including a fixed charge for each event and attribute.
+		static final int EVENT_COST = 256;
+		static final int ATTRIBUTE_COST = 64;
+		long remaining = 256 * 1024;
+		int textRemaining = 256;
+		boolean inMetadata;
+
+		PendingBody() {
+			this.mark();
+		}
+
+		long startSize(final QName element, final XMLAttributes attrs) {
+			long size = element.getRawname().length();
+			if (attrs != null) {
+				for (int i = 0; i < attrs.getLength(); ++i) {
+					size += ATTRIBUTE_COST;
+					size += attrs.getName(i).getRawname().length();
+					final String value = attrs.getValue(i);
+					final String original = attrs.getNonNormalizedValue(i);
+					size += value == null ? 0 : value.length();
+					size += original == null || original == value ? 0 : original.length();
+				}
+			}
+			return size;
+		}
+
+		// Count non-whitespace characters independently of how the scanner splits the text.
+		boolean fitsText(final XMLString text) {
+			if (!this.inMetadata) {
+				for (int i = 0; i < text.length(); ++i) {
+					if (!Character.isWhitespace(text.charAt(i)) && --this.textRemaining < 0) {
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+	}
+
+	private void startImplicitBody() {
+		this.startElement(this.createQName("body"), null, null);
+	}
+
+	/** On overflow replay the prefix first, then let the caller process the current event normally. */
+	private boolean holdBodyEvent(final long size) {
+		if (this.pendingBody == null) {
+			return false;
+		}
+		this.pendingBody.remaining -= PendingBody.EVENT_COST + size;
+		if (this.pendingBody.remaining >= 0) {
+			return true;
+		}
+		this.startImplicitBody();
+		return false;
+	}
+
+	private void holdBodyStart(final ElementProp prop, final QName element, final XMLAttributes attrs,
+			final Augmentations augs) {
+		// The scanner needs to know immediately when an svg opens (see SAXParser).
+		if ("svg".equalsIgnoreCase(element.getLocalpart())) {
+			this.startImplicitBody();
+		} else if (this.holdBodyEvent(this.pendingBody.startSize(element, attrs))) {
+			this.pendingBody.inMetadata = prop.code == HTMLElements.STYLE || prop.code == HTMLElements.SCRIPT
+					|| prop.code == HTMLElements.TITLE;
+			this.pendingBody.startElement(element, attrs, augs);
+			return;
+		}
+		this.startElement(element, attrs, augs);
+	}
+
 	public TagBalancer() {
 		this.fElementProps = ElementProps.getElementProps("legacy.xml");
 	}
@@ -324,6 +403,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		this.fElementStack.clear();
 		this.fSeenAnything = false;
 		this.pendingFormatting = null;
+		this.pendingBody = null;
 		this.fSeenDoctype = false;
 		this.fSeenRootElement = false;
 		this.fSeenHeadElement = false;
@@ -359,12 +439,11 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	/** End document. */
 	public void endDocument(Augmentations augs) throws XNIException {
-		this.pendingFormatting = null;
-		// handle empty document
+		// Supply a body for an empty document or replay a pending body with no explicit start tag.
 		if (!this.fSeenBodyElement && !this.fDocumentFragment) {
-			final QName body = this.createQName("body");
-			this.startElement(body, null, null);
+			this.startImplicitBody();
 		}
+		this.pendingFormatting = null;
 
 		// pop all remaining elements
 		int length = this.fElementStack.top;
@@ -379,6 +458,10 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	/** Comment. */
 	public void comment(XMLString text, Augmentations augs) throws XNIException {
+		if (this.pendingBody != null && this.holdBodyEvent(text.length())) {
+			this.pendingBody.comment(text, augs);
+			return;
+		}
 		this.fSeenAnything = true;
 		if (!this.fSeenBodyElement) {
 			this.fDocumentHandler.getDocumentHandler().comment(text, augs);
@@ -389,6 +472,11 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	/** Processing instruction. */
 	public void processingInstruction(String target, XMLString data, Augmentations augs) throws XNIException {
+		if (this.pendingBody != null
+				&& this.holdBodyEvent((long) target.length() + (data == null ? 0 : data.length()))) {
+			this.pendingBody.processingInstruction(target, data, augs);
+			return;
+		}
 		this.fSeenAnything = true;
 		if (!this.fSeenBodyElement) {
 			this.fDocumentHandler.getDocumentHandler().processingInstruction(target, data, augs);
@@ -452,6 +540,10 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		this.fSeenAnything = true;
 		this.normalizeAttributes(attrs);
 		final ElementProp prop = this.getElementProp(element);
+		if (this.pendingBody != null && prop.code != HTMLElements.BODY) {
+			this.holdBodyStart(prop, element, attrs, augs);
+			return;
+		}
 		if (this.pendingFormatting != null && dropsPendingFormatting(prop.code)) {
 			this.pendingFormatting = null;
 		}
@@ -516,6 +608,11 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			this.directStartElement(prop, element, attrs, augs);
 			this.fSeenBodyElement = true;
 			this.fRecorder.refeed(this.fDocumentHandler);
+			if (this.pendingBody != null) {
+				final PendingBody pending = this.pendingBody;
+				this.pendingBody = null;
+				pending.refeed(this);
+			}
 			return;
 		}
 
@@ -536,8 +633,12 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			// html/head/body inside open elements, corrupting the entire tree (observed in e-Gov legislation
 			// HTML: styles shifted by one element; all ancestors remained open, breaking streaming
 			// and causing OOM. 2026-08-09).
-			final QName body = this.createQName("body");
-			this.startElement(body, null, null);
+			if (this.inHead()) {
+				this.pendingBody = new PendingBody();
+				this.holdBodyStart(prop, element, attrs, augs);
+				return;
+			}
+			this.startImplicitBody();
 		} else if (!this.fSeenHeadElement && prop.is(ElementProps.FLAG_HEAD)) {
 			final QName head = this.createQName("head");
 			this.startElement(head, this.emptyAttributes(), null);
@@ -597,6 +698,12 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 					}
 					if (prop.contains(ElementProps.SET_OPEN_CLOSES, info.prop.code)) {
 						close = this.fElementStack.top - i;
+					}
+					// The adoption agency algorithm moves blocks out of the old a or nobr. We cannot move events
+					// already sent, so nest the new element instead of closing those blocks (2026-12-19,
+					// propakistani.pk: the author's social links closed two divs and pushed the share count out).
+					if ((prop.code == HTMLElements.A || prop.code == HTMLElements.NOBR) && !isPhrasingContent(info)) {
+						break;
 					}
 					if (prop.contains(ElementProps.SET_STOP_CLOSE_BY)
 							&& prop.contains(ElementProps.SET_STOP_CLOSE_BY, info.prop.code)) {
@@ -751,6 +858,10 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	/** Start CDATA section. */
 	public void startCDATA(Augmentations augs) throws XNIException {
+		if (this.holdBodyEvent(0)) {
+			this.pendingBody.startCDATA(augs);
+			return;
+		}
 		this.fSeenAnything = true;
 		if (!this.fSeenBodyElement && this.fElementStack.top >= 1) {
 			Info parent = this.fElementStack.peek();
@@ -766,6 +877,10 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	/** End CDATA section. */
 	public void endCDATA(Augmentations augs) throws XNIException {
+		if (this.holdBodyEvent(0)) {
+			this.pendingBody.endCDATA(augs);
+			return;
+		}
 		if (!this.fSeenBodyElement && this.fElementStack.top >= 1) {
 			Info parent = this.fElementStack.peek();
 			if (parent.prop.is(ElementProps.FLAG_HEAD)) {
@@ -780,6 +895,14 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	/** Characters. */
 	public void characters(XMLString text, final Augmentations augs) throws XNIException {
+		if (this.pendingBody != null && this.holdBodyEvent(text.length())) {
+			// Allow a short plugin message, but stream ordinary body text promptly.
+			if (this.pendingBody.fitsText(text)) {
+				this.pendingBody.characters(text, augs);
+				return;
+			}
+			this.startImplicitBody();
+		}
 		if (this.fElementStack.top >= 1 && this.fElementStack.peek().dropsLineFeed) {
 			this.fElementStack.peek().dropsLineFeed = false;
 			if (text.length() > 0 && text.charAt(0) == '\n') {
@@ -865,6 +988,11 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	/** End element. */
 	public void endElement(QName element, final Augmentations augs) throws XNIException {
+		if (this.pendingBody != null && this.holdBodyEvent(element.getRawname().length())) {
+			this.pendingBody.inMetadata = false;
+			this.pendingBody.endElement(element, augs);
+			return;
+		}
 		// get element information
 		ElementProp prop = this.getElementProp(element);
 		if (this.pendingFormatting != null && dropsPendingFormatting(prop.code)) {
@@ -1173,6 +1301,21 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		final XMLDocumentHandler handler = this.fDocumentHandler.getDocumentHandler();
 		handler.endElement(info.qname, augs);
 		return;
+	}
+
+	/** Phrasing elements outside the list of active formatting elements. Some share the UNKNOWN code. */
+	private static final java.util.Set<String> OTHER_PHRASING = new java.util.HashSet<>(java.util.Arrays.asList(
+			"abbr", "acronym", "applet", "audio", "bdi", "bdo", "blink", "button", "canvas", "cite", "data",
+			"datalist", "del", "dfn", "iframe", "ins", "kbd", "label", "map", "mark", "math", "meter", "noscript",
+			"object", "output", "picture", "progress", "q", "rb", "rbc", "rp", "rt", "rtc", "ruby", "samp", "script",
+			"select", "slot", "span", "sub", "sup", "svg", "template", "textarea", "time", "var", "video"));
+
+	private static boolean isPhrasingContent(final Info info) {
+		if (isFormattingElement(info.prop.code)) {
+			return true;
+		}
+		final String local = info.qname.getLocalpart() == null ? info.qname.getRawname() : info.qname.getLocalpart();
+		return local != null && OTHER_PHRASING.contains(local.toLowerCase(java.util.Locale.ROOT));
 	}
 
 	/**
