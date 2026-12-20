@@ -42,7 +42,7 @@ class TagBalancerTest {
 	/**
 	 * Serializes the body content with the nesting rules of {@code config} (legacy.xml, or html4.xml that foliojet
 	 * switches to in standards mode): lower-case names, attributes in source order, text as is. "legacy.xml&gt;html4.xml"
-	 * switches at the body start tag, as foliojet's ForeignContentFilter does.
+	 * switches after the balancer has taken the body start tag, as foliojet's StandardsModeFilter does in front of it.
 	 */
 	private static String body(final String doctype, final String html, final String config) throws Exception {
 		return serializeBody(doctype + "<html><head></head><body>" + html + "</body></html>", config, false);
@@ -68,7 +68,7 @@ class TagBalancerTest {
 			}
 		};
 		parser.setProperty("http://cyberneko.org/html/properties/filters",
-				new org.htmlunit.cyberneko.xerces.xni.parser.XMLDocumentFilter[] { balancer, switcher });
+				new org.htmlunit.cyberneko.xerces.xni.parser.XMLDocumentFilter[] { switcher, balancer });
 		parser.setContentHandler(new DefaultHandler() {
 			@Override
 			public void startElement(final String uri, final String local, final String qName, final Attributes atts) {
@@ -142,6 +142,21 @@ class TagBalancerTest {
 			# A table written self-closing stays open and holds the rows that follow (mineral data sheets, copper4 round 24, 2026-12-09)
 			<table/><tr><td>a<td>b</table>c | <table><tbody><tr><td>a</td><td>b</td></tr></tbody></table>c
 			<table><tr><td><table width="95%"/><tr><td>x<td>y</table></td></tr></table> | <table><tbody><tr><td><table width="95%"><tbody><tr><td>x</td><td>y</td></tr></tbody></table></td></tr></tbody></table>
+			# Non-void HTML elements written self-closing hold what follows until the usual rules close them (2026-12-20, copper4 round 92, spectrio.com)
+			<section class=h />a<p>b</p></section>c | <section class="h">a<p>b</p></section>c
+			<div class=n />a</div>b | <div class="n">a</div>b
+			<span/>a</span>b | <span>a</span>b
+			<a/>a</a>b | <a>a</a>b
+			<p/>a<div>b</div> | <p>a</p><div>b</div>
+			<ul><li/>a<li>b</ul> | <ul><li>a</li><li>b</li></ul>
+			<div><x-a/>t</div>b | <div><x-a>t</x-a></div>b
+			<div><fb:like/>t</div>b | <div><fb:like>t</fb:like></div>b
+			# The slash still closes svg and math elements and their children, and void elements stay empty (2026-12-20, copper4 round 92, spectrio.com)
+			<svg><g/><path d="M0"/></svg>b | <svg><g></g><path d="M0"></path></svg>b
+			<math><mi/></math>b | <math><mi></mi></math>b
+			<math><math/><mi/>x</math><span/>y | <math><math></math><mi></mi>x</math><span>y</span>
+			<svg/><math/>t | <svg></svg><math></math>t
+			<br/>a<img/>b | <br>a<img>b
 			# An end tag of a cell stops at a table: a stray </td> in a th of a nested table closed the outer cell (copper4 round 28, 2026-12-09, drps.ed.ac.uk)
 			<table><tr><td>a<table><tr><th>h</td></th></tr></table>b</td><td>c</td></tr></table> | <table><tbody><tr><td>a<table><tbody><tr><th>h</th></tr></tbody></table>b</td><td>c</td></tr></tbody></table>
 			# The start tags of HTML5 block elements close an open p ("close a p element")
@@ -227,11 +242,147 @@ class TagBalancerTest {
 			<svg><linearGradient id=g><stop offset=0></linearGradient></svg>b | <svg><lineargradient id="g"><stop offset="0"></stop></lineargradient></svg>b
 			<x-a><x-b>t</x-a>u | <x-a><x-b>t</x-b></x-a>u
 			<x-a>t</x-b>u</x-a>v | <x-a>tu</x-a>v
+			# A label in a label stays in it (2026-12-19, gsmpunt.nl's colour filters)
+			<div class=h><label><div><input><label for=a>S</label><span>T</span></div></label></div>b | <div class="h"><label><div><input><label for="a">S</label><span>T</span></div></label></div>b
+			<label>a<label>b</label>c</label>d | <label>a<label>b</label>c</label>d
 			""")
 	void sameTreeAsChrome(final String html, final String chrome) throws Exception {
 		assertEquals(chrome, body("<!DOCTYPE html>", html, "legacy.xml"), "legacy.xml");
 		assertEquals(chrome, body("<!DOCTYPE html>", html, "html4.xml"), "html4.xml");
 		assertEquals(chrome, body("<!DOCTYPE html>", html, "legacy.xml>html4.xml"), "legacy.xml, html4.xml from body");
+	}
+
+	/**
+	 * Media written self-closing end at once, unlike in Chrome, which takes what follows as their fallback content and
+	 * does not draw it: the text after them stays visible (2026-12-20, copper4 round 92, spectrio.com).
+	 */
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', textBlock = """
+			<video src=v />t | <video src="v"></video>t
+			<audio/>t | <audio></audio>t
+			<canvas/>t | <canvas></canvas>t
+			<object/>t | <object></object>t
+			""")
+	void selfClosingMediaEndAtOnce(final String html, final String expected) throws Exception {
+		assertEquals(expected, body("<!DOCTYPE html>", html, "legacy.xml"), "legacy.xml");
+		assertEquals(expected, body("<!DOCTYPE html>", html, "html4.xml"), "html4.xml");
+		assertEquals(expected, body("<!DOCTYPE html>", html, "legacy.xml>html4.xml"), "legacy.xml, html4.xml from body");
+	}
+
+	/**
+	 * An isindex, which neko does not know, is empty as the tables say, written self-closing or not: it stayed open once
+	 * unknown elements written self-closing did, and its field moved after the rest of the form (2026-12-20, copper4's
+	 * gate, 180-FORM.html).
+	 */
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', textBlock = """
+			<isindex prompt=p /><b>t</b> | <isindex prompt="p"></isindex><b>t</b>
+			<isindex prompt=p><b>t</b> | <isindex prompt="p"></isindex><b>t</b>
+			""")
+	void isindexIsEmpty(final String html, final String expected) throws Exception {
+		assertEquals(expected, body("", html, "legacy.xml"), "legacy.xml");
+		assertEquals(expected, body("<!DOCTYPE html>", html, "html4.xml"), "html4.xml");
+	}
+
+	/** An hgroup closes an open paragraph as a div does (its entry in html4.xml, which neko's names lacked). */
+	@Test
+	void hgroupClosesParagraph() throws Exception {
+		assertEquals("<p>a</p><hgroup><h1>b</h1></hgroup>",
+				body("<!DOCTYPE html>", "<p>a<hgroup><h1>b</h1></hgroup>", "html4.xml"));
+	}
+
+	/**
+	 * The end tag of a formatting element keeps open only the formatting elements and the special ones (div, p, li ...)
+	 * opened inside it, as the adoption agency does; a span, label or custom element ends for good. A template is a
+	 * marker the formatting elements inside it do not cross. Reopened, a hidden span closed by </a> hid the rest of the
+	 * page, and each </b> reopened every span inside (2026-12-20, codex review of the self-closing change).
+	 */
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', quoteCharacter = '\'', textBlock = """
+			<b><span class=h>X</b>V | <b><span class="h">X</span></b>V
+			<a href=#><span class=h>X</a>V | <a href="#"><span class="h">X</span></a>V
+			<b><i><span>X</b>V | <b><i><span>X</span></i></b><i>V</i>
+			<b><my-card>X</b>Y | <b><my-card>X</my-card></b>Y
+			<b/><b/><span/><span/>X</b></b>Y | <b><b><span><span>X</span></span></b></b>Y
+			<a href=#><label>X</a>V | <a href="#"><label>X</label></a>V
+			<p><b><span>X</p>V | <p><b><span>X</span></b></p><b>V</b>
+			<b><span style="display:none" />X</b>VISIBLE | <b><span style="display:none">X</span></b>VISIBLE
+			<template><b>X</template>V | <template><b>X</b></template>V
+			<template><b style="display:none" />X</template>VISIBLE | <template><b style="display:none">X</b></template>VISIBLE
+			<template><p><b>X</p></template>V | <template><p><b>X</b></p></template>V
+			<b><svg><g><text>X</b>Y | <b><svg><g><text>X</text></g></svg></b>Y
+			<p><b style="display:none">X</p><template></template>Y | <p><b style="display:none">X</b></p><template></template><b style="display:none">Y</b>
+			<p><b class=k>X</p></template>Y | <p><b class="k">X</b></p><b class="k">Y</b>
+			<p><b class=k>X</p><template><i>T</template>Y | <p><b class="k">X</b></p><template><i>T</i></template><b class="k">Y</b>
+			<template><div><p><b style="display:none">X</p><template></div></template></template>Y | <template><div><p><b style="display:none">X</b></p><template></template></div></template>Y
+			""")
+	void formattingEndClosesTheRestForGood(final String html, final String chrome) throws Exception {
+		assertEquals(chrome, body("<!DOCTYPE html>", html, "legacy.xml"), "legacy.xml");
+		assertEquals(chrome, body("<!DOCTYPE html>", html, "html4.xml"), "html4.xml");
+		assertEquals(chrome, body("<!DOCTYPE html>", html, "legacy.xml>html4.xml"), "legacy.xml, html4.xml from body");
+	}
+
+	/**
+	 * The start tags of form, center, xmp, figcaption and summary close an open p, as Chrome does, and what the p left
+	 * open with it: a hidden span written self-closing hid the form (2026-12-20, codex's second review).
+	 */
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', quoteCharacter = '\'', textBlock = """
+			<p>A<span style="display:none" /><form>V</form>Z | <p>A<span style="display:none"></span></p><form>V</form>Z
+			<p>A<span style="display:none" /><center>V</center>Z | <p>A<span style="display:none"></span></p><center>V</center>Z
+			<p>A<span style="display:none" /><xmp>V</xmp>Z | <p>A<span style="display:none"></span></p><xmp>V</xmp>Z
+			<p>A<span style="display:none" /><figcaption>V</figcaption>Z | <p>A<span style="display:none"></span></p><figcaption>V</figcaption>Z
+			<p>A<span style="display:none" /><summary>V</summary>Z | <p>A<span style="display:none"></span></p><summary>V</summary>Z
+			<p>A<button><form>V</form></button>Z | <p>A<button><form>V</form></button>Z</p>
+			<table><tr><td><p>A<form>V</form></td></tr></table>Z | <table><tbody><tr><td><p>A</p><form>V</form></td></tr></tbody></table>Z
+			<p>A<object><form>X</form></object>Y | <p>A<object><form>X</form></object>Y</p>
+			""")
+	void blocksCloseTheP(final String html, final String chrome) throws Exception {
+		assertEquals(chrome, body("<!DOCTYPE html>", html, "legacy.xml"), "legacy.xml");
+		assertEquals(chrome, body("<!DOCTYPE html>", html, "html4.xml"), "html4.xml");
+		assertEquals(chrome, body("<!DOCTYPE html>", html, "legacy.xml>html4.xml"), "legacy.xml, html4.xml from body");
+	}
+
+	/**
+	 * A table in a p of a document in quirks mode, and a template, bound the p a form closes (codex's third review;
+	 * html4.xml lets a template close the p itself).
+	 */
+	@Test
+	void formStopsAtATableOrATemplate() throws Exception {
+		assertEquals("<p style=\"display:none\"><table><form></form></table>Y</p>Z",
+				body("", "<p style=\"display:none\"><table><form></form></table>Y</p>Z", "legacy.xml"));
+		assertEquals("<p>A<template><form>X</form></template>Y</p>",
+				body("<!DOCTYPE html>", "<p>A<template><form>X</form></template>Y", "legacy.xml"));
+	}
+
+	/** Each </b> no longer reopens every span opened inside the b's: the output grows with the input. */
+	@Test
+	void formattingEndDoesNotSquareTheOutput() throws Exception {
+		final int n = 2000;
+		final String html = "<b/>".repeat(n) + "<span/>".repeat(n) + "X" + "</b>".repeat(n) + "Y";
+		final String out = body("<!DOCTYPE html>", html, "legacy.xml>html4.xml");
+		final String expected = "<b>".repeat(n) + "<span>".repeat(n) + "X" + "</span>".repeat(n) + "</b>".repeat(n) + "Y";
+		// The lengths first: a square of copies would make the message of the string comparison tens of megabytes
+		assertEquals(expected.length(), out.length());
+		assertEquals(expected, out);
+	}
+
+	/**
+	 * An element written before the body start tag and ended after it, where foliojet switches to html4.xml (which
+	 * knows mark and time; legacy.xml does not), still ends at its end tag (2026-12-20, codex review).
+	 */
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', quoteCharacter = '\'', textBlock = """
+			<head></head><mark style="display:none" /><body></mark><p>VISIBLE</p> | [] <mark style="display:none"></mark><p>VISIBLE</p>
+			<head></head><mark class=m><body></mark><p>VISIBLE</p> | [] <mark class="m"></mark><p>VISIBLE</p>
+			<head></head><time/><body>a</time>b | [] <time>a</time>b
+			<head></head><mark style="display:none"><body><button>X</mark>Y</button> | [] <mark style="display:none"><button>XY</button></mark>
+			<head></head><mark style="display:none"><body><p>X</mark>Y | [] <mark style="display:none"><p>XY</p></mark>
+			<head></head><mark style="display:none"><body><form><span>X</form></mark>Y | [] <mark style="display:none"><form><span>X</span></form></mark>Y
+			""")
+	void endTagAfterTheSwitchAtTheBody(final String document, final String expected) throws Exception {
+		assertEquals(expected,
+				serializeBody("<!DOCTYPE html><html>" + document + "</html>", "legacy.xml>html4.xml", true));
 	}
 
 	// The balancer keeps the nested links so each div still ends at its own end tag (2026-12-19, propakistani.pk).
@@ -314,6 +465,7 @@ class TagBalancerTest {
 			"<head><style>.boxed .t{color:red}</style></head><body class=boxed><p class=t>TEXT</p>"
 					+ " | [class=boxed] <p class=\"t\">TEXT</p>",
 			"<head><p></p><script src=\"x\"/><img></head><body class=k>y | [class=k] <p></p><script src=\"x\"></script><img>y",
+			"<head><math><mi/>x</math><span/>y</span></head><body class=k>z | [class=k] <math><mi></mi>x</math><span>y</span>z",
 			"<head><div><b>a</b></head><body class=k>b</div><body class=other>c | [class=k] <div><b>a</b>b</div>c",
 			"<head><p><img src=x></p></head> | [] <p><img src=\"x\"></p>" })
 	void implicitBodyGetsTheBodyTagAttributes(final String document, final String expected) throws Exception {

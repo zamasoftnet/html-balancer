@@ -154,6 +154,24 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	 */
 	private List<Info> pendingFormatting;
 
+	/**
+	 * The {@link #pendingFormatting} of each open template, which is a marker: what waits before it waits until after it,
+	 * and what a template leaves waiting inside it is dropped at its end (codex review, 2026-12-20: dropping both hid
+	 * nothing, but showed the text after a template that Chrome puts back in a hidden b).
+	 */
+	private final List<TemplateMark> templateFormatting = new ArrayList<TemplateMark>();
+
+	/** The {@link #pendingFormatting} a template set aside, with the template's index in the stack. */
+	private static final class TemplateMark {
+		final int index;
+		final List<Info> pending;
+
+		TemplateMark(final int index, final List<Info> pending) {
+			this.index = index;
+			this.pending = pending;
+		}
+	}
+
 	/** The block starts that leave {@link #pendingFormatting} for their content (the HTML Standard does not reconstruct for them). */
 	private static final java.util.Set<String> DEFERRING_BLOCKS = java.util.Set.of("address", "article", "aside",
 			"blockquote", "center", "details", "dialog", "div", "dl", "fieldset", "figcaption", "figure", "footer",
@@ -254,14 +272,20 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	}
 
 	private void holdBodyStart(final ElementProp prop, final QName element, final XMLAttributes attrs,
-			final Augmentations augs) {
+			final Augmentations augs, final boolean selfClosing) {
 		// The scanner needs to know immediately when an svg opens (see SAXParser).
 		if ("svg".equalsIgnoreCase(element.getLocalpart())) {
 			this.startImplicitBody();
 		} else if (this.holdBodyEvent(this.pendingBody.startSize(element, attrs))) {
 			this.pendingBody.inMetadata = prop.code == HTMLElements.STYLE || prop.code == HTMLElements.SCRIPT
 					|| prop.code == HTMLElements.TITLE;
-			this.pendingBody.startElement(element, attrs, augs);
+			// A buffered math is not on the stack yet. Keep the slash until replay, except where the scanner
+			// needs an answer now (2026-12-20, copper4 round 92, spectrio.com).
+			if (selfClosing && !this.readAsText(prop.code)) {
+				this.pendingBody.emptyElement(element, attrs, augs);
+			} else {
+				this.pendingBody.startElement(element, attrs, augs);
+			}
 			return;
 		}
 		this.startElement(element, attrs, augs);
@@ -403,6 +427,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		this.fElementStack.clear();
 		this.fSeenAnything = false;
 		this.pendingFormatting = null;
+		this.templateFormatting.clear();
 		this.pendingBody = null;
 		this.fSeenDoctype = false;
 		this.fSeenRootElement = false;
@@ -532,6 +557,11 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	/** Start element. */
 	public void startElement(final QName element, XMLAttributes attrs, final Augmentations augs) throws XNIException {
+		this.startElement(element, attrs, augs, false);
+	}
+
+	private void startElement(final QName element, XMLAttributes attrs, final Augmentations augs,
+			final boolean selfClosing) throws XNIException {
 		if (this.selfClosingHonored) {
 			// a script or an iframe after this one is read as text again (see emptyElement)
 			this.selfClosingHonored = false;
@@ -541,8 +571,12 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		this.normalizeAttributes(attrs);
 		final ElementProp prop = this.getElementProp(element);
 		if (this.pendingBody != null && prop.code != HTMLElements.BODY) {
-			this.holdBodyStart(prop, element, attrs, augs);
+			this.holdBodyStart(prop, element, attrs, augs, selfClosing);
 			return;
+		}
+		if (prop.code == HTMLElements.TEMPLATE) {
+			this.templateFormatting.add(new TemplateMark(this.fElementStack.top, this.pendingFormatting));
+			this.pendingFormatting = null;
 		}
 		if (this.pendingFormatting != null && dropsPendingFormatting(prop.code)) {
 			this.pendingFormatting = null;
@@ -635,7 +669,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			// and causing OOM. 2026-08-09).
 			if (this.inHead()) {
 				this.pendingBody = new PendingBody();
-				this.holdBodyStart(prop, element, attrs, augs);
+				this.holdBodyStart(prop, element, attrs, augs, selfClosing);
 				return;
 			}
 			this.startImplicitBody();
@@ -795,25 +829,26 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	}
 
 	/**
-	 * Empty element. An element written self-closing ends here, as in XHTML, but for the elements neko's scanner reads
-	 * up to their end tag as text (2026-12-07). The scanner went on reading so after this end, and the text it read
-	 * (the rest of the page, when no end tag came) was printed after the element: on Brevo's pricing page a
-	 * {@code <iframe .../>} of a tag manager in the head printed the page's markup on 34 pages, and a
+	 * Ignore the self-closing flag on non-void HTML elements, including unknown ones, and let the usual rules close
+	 * them (2026-12-20, copper4 round 92, spectrio.com). Closing {@code <section id="wifiHero" class="page-hero" />}
+	 * here left its purple background empty and the white title on white. A table has stayed open since 2026-12-09
+	 * (copper4's real-site round 24, mineral data sheets): closing {@code <table width="95%"/>} inside a header cell
+	 * sent the rows to the outer table and pushed their values off the paper.
+	 *
+	 * <p>
+	 * Keep the scanner handling for elements read up to their end tag as text (2026-12-07). The scanner used to
+	 * keep reading text after the element was closed here. Without an end tag the rest of the page was printed
+	 * after the element: on Brevo's pricing page a tag manager's {@code <iframe .../>} in the head printed
+	 * the page's markup on 34 pages, and a
 	 * {@code <script src="..."/>} printed the next script. A script and an iframe end here as before, and the scanner
 	 * is told to read what follows as markup ({@link #setSelfClosingListener}); the others, which the scanner cannot be
-	 * told, stay open, as the HTML Standard has every element but the void ones, and the text up to their end tag is
-	 * their content.
+	 * told, stay open and the text up to their end tag is their content.
+	 * </p>
 	 */
 	public void emptyElement(final QName elem, XMLAttributes attrs, Augmentations augs) throws XNIException {
-		this.startElement(elem, attrs, augs);
+		this.startElement(elem, attrs, augs, true);
 		final ElementProp prop = this.getElementProp(elem);
 		if (prop.is(ElementProps.FLAG_EMPTY)) {
-			return;
-		}
-		if (prop.code == HTMLElements.TABLE) {
-			// A table written self-closing stays open, as in browsers, and holds the rows that follow (2026-12-09,
-			// copper4's real-site round 24, mineral data sheets: {@code <table width="95%"/>} inside a header cell
-			// ended there, the rows went to the outer table, and their values were pushed off the paper)
 			return;
 		}
 		final boolean honor;
@@ -824,6 +859,15 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 				return;
 			}
 		} else {
+			if (this.pendingBody != null) {
+				return;
+			}
+			// Count the root itself: startElement has already pushed a self-closing svg or math
+			// (2026-12-20, copper4 round 92, spectrio.com).
+			if (!this.fElementStack.hasSvg() && !this.fElementStack.hasMath()
+					&& !this.hasFallbackContent(elem, prop)) {
+				return;
+			}
 			honor = false;
 		}
 		this.endElement(elem, augs);
@@ -832,6 +876,18 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			this.selfClosingListener.accept(Boolean.TRUE);
 		}
 	} // emptyElement(QName,XMLAttributes,Augmentations)
+
+	/**
+	 * Close these elements to keep the content that follows visible: browsers take it as fallback content
+	 * (2026-12-20, copper4 round 92, spectrio.com). In legacy.xml video, audio and canvas share the UNKNOWN
+	 * properties, so use neko's own code for them.
+	 */
+	private boolean hasFallbackContent(final QName elem, final ElementProp prop) {
+		return switch (prop.code == HTMLElements.UNKNOWN ? this.getElementCode(elem) : prop.code) {
+		case HTMLElements.VIDEO, HTMLElements.AUDIO, HTMLElements.CANVAS, HTMLElements.OBJECT -> true;
+		default -> false;
+		};
+	}
 
 	/**
 	 * Whether neko's scanner reads the content of an element with this code up to its end tag as text (neko 4.21's
@@ -1062,6 +1118,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 		// Find the matching start tag
 		int close = 0;
+		boolean passedSpecial = false;
 		for (int i = this.fElementStack.top - 1; i >= 0; i--) {
 			final Info info = this.fElementStack.data[i];
 			if (info.prop.code == HTMLElements.HTML || info.prop.code == HTMLElements.HEAD) {
@@ -1069,13 +1126,22 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 				// Do not close the HEAD tag until content starts
 				break;
 			}
-			if (info.prop.code == prop.code && (prop.code != HTMLElements.UNKNOWN
-					|| info.qname.getRawname().equalsIgnoreCase(element.getRawname()))) {
+			if (info.prop.code == prop.code ? (prop.code != HTMLElements.UNKNOWN
+					|| info.qname.getRawname().equalsIgnoreCase(element.getRawname()))
+					: !passedSpecial && (info.prop.code == HTMLElements.UNKNOWN || prop.code == HTMLElements.UNKNOWN)
+							&& info.qname.getRawname().equalsIgnoreCase(element.getRawname())) {
 				// Same tag. Elements unknown here (svg, path, custom elements) share one code: they match by name
-				// (2026-11-26: </svg> after an unclosed <path> closed the path and left the svg open to the end)
+				// (2026-11-26: </svg> after an unclosed <path> closed the path and left the svg open to the end).
+				// An element opened before the element properties changed (foliojet switches to html4.xml at the body
+				// start tag) may have been unknown then: a mark started before the body and ended after it stayed open
+				// to the end (2026-12-20, codex review of the self-closing change). Like any other end tag of the HTML Standard,
+				// it does not go through a special element (a button: the second review)
 				close = this.fElementStack.top - i;
+				prop = info.prop;
 				break;
 			}
+			// A form </form> took off the stack is not there any more (codex's third review)
+			passedSpecial |= !info.removed && isSpecial(info);
 			if (prop.contains(ElementProps.SET_ALTERNATES)
 					&& prop.contains(ElementProps.SET_ALTERNATES, info.prop.code)) {
 				// Alternative tag
@@ -1126,6 +1192,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		}
 
 		// Close tags
+		final int closedIndex = this.fElementStack.top - close;
 		final boolean formattingEnd = isFormattingElement(prop.code);
 		List<Info> continueTags = null;
 		for (int i = 0; i < close; i++) {
@@ -1140,6 +1207,13 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 				// Close the parent tag
 				if (prop.contains(ElementProps.SET_CLOSE_CLOSES)
 						&& prop.contains(ElementProps.SET_CLOSE_CLOSES, parent.prop.code)) {
+					continue;
+				}
+				if (!isFormattingElement(info.prop.code) && !isSpecial(info)) {
+					// The others (span, label, custom elements, svg ...) end for good, as the adoption agency removes
+					// them from the stack: reopened, a hidden span closed by </a> hid the rest of the document, and
+					// each </b> reopened every span opened inside the b's, a square of copies (2026-12-20, codex review
+					// of the self-closing change, which keeps <span/> open)
 					continue;
 				}
 			} else if (!reopensFormattingAfter(prop.code) || !isFormattingElement(info.prop.code)) {
@@ -1164,6 +1238,18 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 				continueTags = new ArrayList<Info>();
 			}
 			continueTags.add(info);
+		}
+		if (prop.code == HTMLElements.TEMPLATE) {
+			// Those of templates an end tag closed on the way are dropped (codex's third review: an inner template a </div>
+			// closed handed its hidden b to the outer one's end)
+			while (!this.templateFormatting.isEmpty()
+					&& this.templateFormatting.get(this.templateFormatting.size() - 1).index > closedIndex) {
+				this.templateFormatting.remove(this.templateFormatting.size() - 1);
+			}
+			if (!this.templateFormatting.isEmpty()
+					&& this.templateFormatting.get(this.templateFormatting.size() - 1).index == closedIndex) {
+				this.pendingFormatting = this.templateFormatting.remove(this.templateFormatting.size() - 1).pending;
+			}
 		}
 		if (continueTags != null) {
 			if (!formattingEnd) {
@@ -1226,16 +1312,26 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	/** Returns an HTML element. */
 	protected ElementProp getElementProp(final QName elementName) {
+		final short code = this.getElementCode(elementName);
+		if (code == HTMLElements.UNKNOWN) {
+			return this.fElementProps.getElementProp(this.getLocalName(elementName));
+		}
+		return this.fElementProps.getElementProp(code);
+	}
+
+	private String getLocalName(final QName elementName) {
 		String name = elementName.getRawname();
 		if (this.fNamespaces && NamespaceBinder.XHTML_1_0_URI.equals(elementName.getUri())) {
-			int index = name.indexOf(':');
+			final int index = name.indexOf(':');
 			if (index != -1) {
 				name = name.substring(index + 1);
 			}
 		}
-		HTMLElements.Element element = ElementProps.getHTMLElement(name);
-		ElementProp prop = this.fElementProps.getElementProp(element.code);
-		return prop;
+		return name;
+	}
+
+	private short getElementCode(final QName elementName) {
+		return ElementProps.getHTMLElement(this.getLocalName(elementName)).code;
 	}
 
 	/** Call document handler start element. */
@@ -1310,6 +1406,25 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			"object", "output", "picture", "progress", "q", "rb", "rbc", "rp", "rt", "rtc", "ruby", "samp", "script",
 			"select", "slot", "span", "sub", "sup", "svg", "template", "textarea", "time", "var", "video"));
 
+	/**
+	 * The HTML Standard's special category (§13.2.4.2): the elements the adoption agency keeps open past the end tag
+	 * of a formatting element, the furthest block and those below it.
+	 */
+	private static final java.util.Set<String> SPECIAL = new java.util.HashSet<>(java.util.Arrays.asList("address",
+			"applet", "area", "article", "aside", "base", "basefont", "bgsound", "blockquote", "body", "br", "button",
+			"caption", "center", "col", "colgroup", "dd", "details", "dir", "div", "dl", "dt", "embed", "fieldset",
+			"figcaption", "figure", "footer", "form", "frame", "frameset", "h1", "h2", "h3", "h4", "h5", "h6", "head",
+			"header", "hgroup", "hr", "html", "iframe", "img", "input", "keygen", "li", "link", "listing", "main",
+			"marquee", "menu", "meta", "nav", "noembed", "noframes", "noscript", "object", "ol", "p", "param",
+			"plaintext", "pre", "script", "search", "section", "select", "source", "style", "summary", "table", "tbody",
+			"td", "template", "textarea", "tfoot", "th", "thead", "title", "tr", "track", "ul", "wbr", "xmp", "mi", "mo",
+			"mn", "ms", "mtext", "annotation-xml", "foreignobject", "desc"));
+
+	private static boolean isSpecial(final Info info) {
+		final String local = info.qname.getLocalpart() == null ? info.qname.getRawname() : info.qname.getLocalpart();
+		return local != null && SPECIAL.contains(local.toLowerCase(java.util.Locale.ROOT));
+	}
+
 	private static boolean isPhrasingContent(final Info info) {
 		if (isFormattingElement(info.prop.code)) {
 			return true;
@@ -1346,14 +1461,11 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	}
 
 	/**
-	 * False for the end tags that clear the list of active formatting elements up to the last marker (td, th,
-	 * caption, table, applet, marquee, object): formatting elements opened inside them do not come back after them.
-	 */
-	/**
 	 * The start and end tags of table parts and of the markers drop the formatting elements waiting for content
 	 * ({@link #pendingFormatting}): a cell does not take them in, and one closed inside a cell does not go on after the
 	 * table (codex review of round 22, 2026-12-08: {@code <td><p><b style="display:none">x</p></td></table>VISIBLE} hid
-	 * VISIBLE; before the lazy reopening the b came back inside the cell and its end closed it).
+	 * VISIBLE; before the lazy reopening the b came back inside the cell and its end closed it). A template keeps them
+	 * aside instead ({@link #templateFormatting}).
 	 */
 	private static boolean dropsPendingFormatting(final short code) {
 		switch (code) {
@@ -1376,6 +1488,12 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		}
 	}
 
+	/**
+	 * False for the end tags that clear the list of active formatting elements up to the last marker (td, th,
+	 * caption, table, applet, marquee, object, template): formatting elements opened inside them do not come back
+	 * after them. A b closed inside a template wrapped the rest of the page; with display: none it hid it (2026-12-20,
+	 * codex review of the self-closing change).
+	 */
 	protected static boolean reopensFormattingAfter(final short code) {
 		switch (code) {
 		case HTMLElements.TD:
@@ -1385,6 +1503,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		case HTMLElements.APPLET:
 		case HTMLElements.MARQUEE:
 		case HTMLElements.OBJECT:
+		case HTMLElements.TEMPLATE:
 			return false;
 		default:
 			return true;

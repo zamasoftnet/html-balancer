@@ -177,6 +177,13 @@ public class ElementProps {
 	private final ElementProp DEFAULT_ELEMENT_PROP;
 	private final ElementProp[] PROPS = new ElementProp[150];
 
+	/**
+	 * The entries whose names neko does not know, by upper-case name (2026-12-20, copper4's gate: they took neko's
+	 * UNKNOWN code, and the UNKNOWN entry after them replaced them, so a self-closing {@code <isindex/>} stayed open
+	 * once unknown elements did, and {@code <hgroup>} closed no paragraph).
+	 */
+	private final Map<String, ElementProp> NAMED_PROPS = new HashMap<String, ElementProp>();
+
 	private ElementProps(InputSource is) throws Exception {
 		SAXParserFactory factory = SAXParserFactory.newInstance();
 		factory.setNamespaceAware(false);
@@ -218,7 +225,12 @@ public class ElementProps {
 						}
 					}
 					this.elem = new ElementProp(e.code, flags);
-					PROPS[e.code] = this.elem;
+					final String name = atts.getValue("name").toUpperCase(java.util.Locale.ROOT);
+					if (e.code == HTMLElements.UNKNOWN && !name.equals("UNKNOWN")) {
+						NAMED_PROPS.put(name, this.elem);
+					} else {
+						PROPS[e.code] = this.elem;
+					}
 				}
 				this.buff = null;
 			}
@@ -291,6 +303,12 @@ public class ElementProps {
 		};
 		parser.parse(is, handler);
 		DEFAULT_ELEMENT_PROP = PROPS[HTMLElements.UNKNOWN];
+	}
+
+	/** The entry of an element that neko does not know, or the default one. */
+	public ElementProp getElementProp(String name) {
+		final ElementProp element = NAMED_PROPS.get(name.toUpperCase(java.util.Locale.ROOT));
+		return element == null ? DEFAULT_ELEMENT_PROP : element;
 	}
 
 	public ElementProp getElementProp(short code) {

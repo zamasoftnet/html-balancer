@@ -111,6 +111,12 @@ class InfoStack {
 	/** The number of svg elements on the stack. */
 	private int svg;
 
+	/**
+	 * Count nested math elements so self-closing tags in the outer one still close
+	 * (2026-12-20, copper4 round 92, spectrio.com).
+	 */
+	private int math;
+
 	/** Told true when the first svg element is pushed and false when the last one is popped, or null. */
 	java.util.function.Consumer<Boolean> svgListener;
 
@@ -129,6 +135,9 @@ class InfoStack {
 		if (isSvg(info) && svg++ == 0 && svgListener != null) {
 			svgListener.accept(Boolean.TRUE);
 		}
+		if (isMath(info)) {
+			++math;
+		}
 	} // push(Info)
 
 	/** Peeks at the top of the stack. */
@@ -142,12 +151,16 @@ class InfoStack {
 		if (isSvg(info) && --svg == 0 && svgListener != null) {
 			svgListener.accept(Boolean.FALSE);
 		}
+		if (isMath(info)) {
+			--math;
+		}
 		return info;
 	} // pop():Info
 
 	/** Empties the stack. */
 	public void clear() {
 		top = 0;
+		math = 0;
 		if (svg != 0) {
 			svg = 0;
 			if (svgListener != null) {
@@ -163,6 +176,14 @@ class InfoStack {
 
 	private static boolean isSvg(final Info info) {
 		return "svg".equalsIgnoreCase(info.qname.getLocalpart());
+	}
+
+	boolean hasMath() {
+		return math > 0;
+	}
+
+	private static boolean isMath(final Info info) {
+		return "math".equalsIgnoreCase(info.qname.getLocalpart());
 	}
 
 	/**

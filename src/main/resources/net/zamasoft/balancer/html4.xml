@@ -330,10 +330,11 @@
 		</discardsOpen>
 	</tag>
 
+	<!-- Closes an open p in button scope, as Chrome does (2026-12-20, codex review: a hidden <span/> left open in the p hid what
+	     followed) -->
 	<tag name="CENTER">
-		<openCloses>
-			ADDRESS
-		</openCloses>
+		<openCloses>ADDRESS,P</openCloses>
+		<stopCloseBy>CAPTION,$cell,BUTTON,TABLE,TEMPLATE,OBJECT,MARQUEE,APPLET</stopCloseBy>
 		<discardsOpen>
 			$ignore
 		</discardsOpen>
@@ -539,13 +540,11 @@
 		<discardsClose>$dl</discardsClose>
 	</tag>
 
+	<!-- Closes an open p in button scope, as Chrome does (2026-12-20, codex review: a hidden <span/> left open in the p hid what
+	     followed) -->
 	<tag name="FORM">
-		<openCloses>
-			ADDRESS
-		</openCloses>
-		<stopCloseBy>
-			CAPTION,$cell
-		</stopCloseBy>
+		<openCloses>ADDRESS,P</openCloses>
+		<stopCloseBy>CAPTION,$cell,BUTTON,TABLE,TEMPLATE,OBJECT,MARQUEE,APPLET</stopCloseBy>
 		<discardsOpen>
 			$ignore
 		</discardsOpen>
@@ -767,7 +766,8 @@
 	</tag>
 
 	<tag name="LABEL">
-		<openCloses>LABEL</openCloses>
+		<!-- A label start tag closes no open label, as in the HTML Standard: nested labels (a colour swatch in a
+			filter's label, gsmpunt.nl) were split, and their end tags closed the hidden list around them (2026-12-19) -->
 		<discardsOpen>
 			$ignore
 		</discardsOpen>
@@ -1410,7 +1410,11 @@
 		</discardsOpen>
 	</tag>
 
+	<!-- Closes an open p in button scope, as Chrome does (2026-12-20, codex review: a hidden <span/> left open in the p hid what
+	     followed) -->
 	<tag name="XMP">
+		<openCloses>P</openCloses>
+		<stopCloseBy>CAPTION,$cell,BUTTON,TABLE,TEMPLATE,OBJECT,MARQUEE,APPLET</stopCloseBy>
 		<discardsOpen>
 			$ignore
 		</discardsOpen>
@@ -1551,13 +1555,14 @@
 		</discardsClose>
 	</tag>
 
+	<!-- Closes an open p in button scope, as Chrome does (2026-12-20, codex review: a hidden <span/> left open in the p hid what
+	     followed) -->
 	<tag name="FIGCAPTION">
+		<openCloses>P</openCloses>
 		<discardsOpen>
 			$ignore
 		</discardsOpen>
-		<stopCloseBy>
-			CAPTION,$cell
-		</stopCloseBy>
+		<stopCloseBy>CAPTION,$cell,BUTTON,TABLE,TEMPLATE,OBJECT,MARQUEE,APPLET</stopCloseBy>
 		<discardsClose>$dl</discardsClose>
 	</tag>
 
@@ -1576,13 +1581,14 @@
 		</discardsClose>
 	</tag>
 
+	<!-- Closes an open p in button scope, as Chrome does (2026-12-20, codex review: a hidden <span/> left open in the p hid what
+	     followed) -->
 	<tag name="SUMMARY">
+		<openCloses>P</openCloses>
 		<discardsOpen>
 			$ignore
 		</discardsOpen>
-		<stopCloseBy>
-			CAPTION,$cell
-		</stopCloseBy>
+		<stopCloseBy>CAPTION,$cell,BUTTON,TABLE,TEMPLATE,OBJECT,MARQUEE,APPLET</stopCloseBy>
 		<discardsClose>$dl</discardsClose>
 	</tag>
 
