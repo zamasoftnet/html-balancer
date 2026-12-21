@@ -214,6 +214,9 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	 */
 	private PendingBody pendingBody;
 
+	/** The stack keeps head until body starts, even after an explicit end tag (2026-12-20). */
+	private boolean headEnded;
+
 	private static final class PendingBody extends XNIRecorder {
 		// Budget in UTF-16 code units, including a fixed charge for each event and attribute.
 		static final int EVENT_COST = 256;
@@ -221,6 +224,10 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		long remaining = 256 * 1024;
 		int textRemaining = 256;
 		boolean inMetadata;
+		/** Pause between head noscripts so later metadata reaches the head before body starts (2026-12-20). */
+		boolean paused;
+		int noscriptDepth;
+		int svgDepth;
 
 		PendingBody() {
 			this.mark();
@@ -258,9 +265,22 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		this.startElement(this.createQName("body"), null, null);
 	}
 
+	/** Share one ordered prefix and one budget across all head noscripts and the implicit body (2026-12-20). */
+	private void beginPendingBody(final boolean inNoscript) {
+		if (this.pendingBody == null) {
+			this.pendingBody = new PendingBody();
+		}
+		this.pendingBody.paused = false;
+		this.pendingBody.noscriptDepth = inNoscript ? 1 : 0;
+	}
+
+	private boolean holdingBody() {
+		return this.pendingBody != null && !this.pendingBody.paused;
+	}
+
 	/** On overflow replay the prefix first, then let the caller process the current event normally. */
 	private boolean holdBodyEvent(final long size) {
-		if (this.pendingBody == null) {
+		if (!this.holdingBody()) {
 			return false;
 		}
 		this.pendingBody.remaining -= PendingBody.EVENT_COST + size;
@@ -273,10 +293,19 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	private void holdBodyStart(final ElementProp prop, final QName element, final XMLAttributes attrs,
 			final Augmentations augs, final boolean selfClosing) {
-		// The scanner needs to know immediately when an svg opens (see SAXParser).
-		if ("svg".equalsIgnoreCase(element.getLocalpart())) {
+		// While a head noscript is pending, tell the scanner about SVG before replay (2026-12-20, bidster.net).
+		final boolean svg = "svg".equalsIgnoreCase(element.getLocalpart());
+		if (svg && this.pendingBody.noscriptDepth == 0) {
 			this.startImplicitBody();
 		} else if (this.holdBodyEvent(this.pendingBody.startSize(element, attrs))) {
+			if (prop.code == HTMLElements.NOSCRIPT && this.pendingBody.noscriptDepth > 0) {
+				++this.pendingBody.noscriptDepth;
+			}
+			if (svg && !selfClosing) {
+				if (++this.pendingBody.svgDepth == 1 && this.fElementStack.svgListener != null) {
+					this.fElementStack.svgListener.accept(Boolean.TRUE);
+				}
+			}
 			this.pendingBody.inMetadata = prop.code == HTMLElements.STYLE || prop.code == HTMLElements.SCRIPT
 					|| prop.code == HTMLElements.TITLE;
 			// A buffered math is not on the stack yet. Keep the slash until replay, except where the scanner
@@ -289,6 +318,32 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			return;
 		}
 		this.startElement(element, attrs, augs);
+	}
+
+	private boolean holdBodyEnd(final QName element, final Augmentations augs) {
+		final PendingBody pending = this.pendingBody;
+		final short code = this.getElementProp(element).code;
+		if (pending.svgDepth > 0 && "svg".equalsIgnoreCase(element.getLocalpart())) {
+			if (--pending.svgDepth == 0 && this.fElementStack.svgListener != null) {
+				this.fElementStack.svgListener.accept(Boolean.FALSE);
+			}
+		}
+		pending.inMetadata = false;
+		if (code == HTMLElements.HEAD) {
+			pending.noscriptDepth = 0;
+			return true;
+		}
+		if (code == HTMLElements.NOSCRIPT && pending.noscriptDepth > 0 && --pending.noscriptDepth == 0) {
+			// Close only the head wrapper. Replay its fallback through the normal body rules (2026-12-20).
+			pending.paused = true;
+			if (pending.svgDepth > 0 && this.fElementStack.svgListener != null) {
+				this.fElementStack.svgListener.accept(Boolean.FALSE);
+			}
+			pending.svgDepth = 0;
+			return false;
+		}
+		pending.endElement(element, augs);
+		return true;
 	}
 
 	public TagBalancer() {
@@ -429,6 +484,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		this.pendingFormatting = null;
 		this.templateFormatting.clear();
 		this.pendingBody = null;
+		this.headEnded = false;
 		this.fSeenDoctype = false;
 		this.fSeenRootElement = false;
 		this.fSeenHeadElement = false;
@@ -516,8 +572,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	 * (2026-11-30). An empty element in it (the pixel image of a tracker) stays there, in the head: it opened the body,
 	 * and the body start tag after the head was dropped with its attributes. So does an iframe (2026-12-09, COPPER's
 	 * real-site round 30, tkfd.or.jp: the iframe of Google Tag Manager opened the body, and the style sheets after it
-	 * came too late for the root; the navy of the header, a custom property of :root, was lost). Any other element opens the body as the
-	 * HTML Standard has it ("in head noscript" pops the noscript), or an unclosed noscript would take the page.
+	 * came too late for the root; the navy of the header, a custom property of :root, was lost).
 	 */
 	private boolean inHeadContainer() {
 		if (this.fElementStack.top < 1 || !this.inHead()) {
@@ -525,6 +580,15 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		}
 		final ElementProps.ElementProp parent = this.fElementStack.peek().prop;
 		return parent.is(ElementProps.FLAG_HEAD) && !parent.is(ElementProps.FLAG_EMPTY);
+	}
+
+	/**
+	 * On bidster.net (2026-12-20) a div in a head noscript moved later style sheets into the body.
+	 * Defer visible fallback content until those sheets have been processed and the body starts.
+	 */
+	private boolean inHeadNoscript() {
+		return !this.fSeenBodyElement && !this.fDocumentFragment && this.fElementStack.top > 0
+				&& this.fElementStack.peek().prop.code == HTMLElements.NOSCRIPT && this.inHead() && !this.inHeadTemplate();
 	}
 
 	/**
@@ -570,9 +634,22 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		this.fSeenAnything = true;
 		this.normalizeAttributes(attrs);
 		final ElementProp prop = this.getElementProp(element);
-		if (this.pendingBody != null && prop.code != HTMLElements.BODY) {
-			this.holdBodyStart(prop, element, attrs, augs, selfClosing);
-			return;
+		if (prop.code != HTMLElements.BODY) {
+			if (!this.holdingBody() && this.inHeadNoscript()) {
+				// Direct tracker pixels and iframes stay in the head even with html4.xml (2026-12-20).
+				if (prop.is(ElementProps.FLAG_EMPTY) || prop.code == HTMLElements.IFRAME) {
+					this.directStartElement(prop, element, attrs, augs);
+					return;
+				}
+				if (!prop.is(ElementProps.FLAG_HEAD) || prop.code == HTMLElements.NOSCRIPT
+						|| prop.code == HTMLElements.OBJECT) {
+					this.beginPendingBody(true);
+				}
+			}
+			if (this.holdingBody()) {
+				this.holdBodyStart(prop, element, attrs, augs, selfClosing);
+				return;
+			}
 		}
 		if (prop.code == HTMLElements.TEMPLATE) {
 			this.templateFormatting.add(new TemplateMark(this.fElementStack.top, this.pendingFormatting));
@@ -651,7 +728,9 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		}
 
 		// Supply the missing head
-		if (!this.fDocumentFragment && !this.fSeenBodyElement && !prop.is(ElementProps.FLAG_HEAD)
+		final boolean headElement = prop.code == HTMLElements.NOSCRIPT && !this.fDocumentFragment && !this.fSeenBodyElement
+				? !this.headEnded : prop.is(ElementProps.FLAG_HEAD);
+		if (!this.fDocumentFragment && !this.fSeenBodyElement && !headElement
 				&& (this.fSeenHeadElement || prop.code != HTMLElements.UNKNOWN)
 				&& !((prop.is(ElementProps.FLAG_EMPTY) || prop.code == HTMLElements.IFRAME) && this.inHeadContainer())
 				&& !this.inHeadTemplate()) {
@@ -668,12 +747,12 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			// HTML: styles shifted by one element; all ancestors remained open, breaking streaming
 			// and causing OOM. 2026-08-09).
 			if (this.inHead()) {
-				this.pendingBody = new PendingBody();
+				this.beginPendingBody(false);
 				this.holdBodyStart(prop, element, attrs, augs, selfClosing);
 				return;
 			}
 			this.startImplicitBody();
-		} else if (!this.fSeenHeadElement && prop.is(ElementProps.FLAG_HEAD)) {
+		} else if (!this.fSeenHeadElement && headElement) {
 			final QName head = this.createQName("head");
 			this.startElement(head, this.emptyAttributes(), null);
 		}
@@ -859,7 +938,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 				return;
 			}
 		} else {
-			if (this.pendingBody != null) {
+			if (this.holdingBody()) {
 				return;
 			}
 			// Count the root itself: startElement has already pushed a self-closing svg or math
@@ -906,7 +985,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		case HTMLElements.PLAINTEXT:
 			return true;
 		case HTMLElements.TITLE:
-			return !this.fElementStack.hasSvg();
+			return !this.fElementStack.hasSvg() && (this.pendingBody == null || this.pendingBody.svgDepth == 0);
 		default:
 			return false;
 		}
@@ -951,6 +1030,13 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	/** Characters. */
 	public void characters(XMLString text, final Augmentations augs) throws XNIException {
+		if (!this.holdingBody() && this.inHeadNoscript() && !isWhitespace(text)) {
+			this.beginPendingBody(true);
+		} else if (this.pendingBody != null && this.pendingBody.paused
+				&& this.fElementStack.peek().prop.code == HTMLElements.HEAD && !isWhitespace(text)) {
+			// Append bare body text here because fRecorder would emit it before the prefix (2026-12-20).
+			this.beginPendingBody(false);
+		}
 		if (this.pendingBody != null && this.holdBodyEvent(text.length())) {
 			// Allow a short plugin message, but stream ordinary body text promptly.
 			if (this.pendingBody.fitsText(text)) {
@@ -1044,13 +1130,18 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	/** End element. */
 	public void endElement(QName element, final Augmentations augs) throws XNIException {
-		if (this.pendingBody != null && this.holdBodyEvent(element.getRawname().length())) {
-			this.pendingBody.inMetadata = false;
-			this.pendingBody.endElement(element, augs);
+		if (this.pendingBody != null && this.holdBodyEvent(element.getRawname().length())
+				&& this.holdBodyEnd(element, augs)) {
 			return;
 		}
 		// get element information
 		ElementProp prop = this.getElementProp(element);
+		if (prop.code == HTMLElements.HEAD && !this.fSeenBodyElement && !this.inHeadTemplate()) {
+			this.headEnded = true;
+			if (this.inHeadNoscript()) {
+				this.directEndElement(augs);
+			}
+		}
 		if (this.pendingFormatting != null && dropsPendingFormatting(prop.code)) {
 			this.pendingFormatting = null;
 		}

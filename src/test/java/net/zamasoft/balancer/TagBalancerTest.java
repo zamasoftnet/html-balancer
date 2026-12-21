@@ -7,6 +7,7 @@ import java.io.StringReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.xml.sax.Attributes;
 import org.xml.sax.InputSource;
 import org.xml.sax.helpers.DefaultHandler;
@@ -50,8 +51,13 @@ class TagBalancerTest {
 
 	private static String serializeBody(final String document, final String config, final boolean includeBodyAttributes)
 			throws Exception {
+		return serializeSection(document, config, "body", includeBodyAttributes);
+	}
+
+	private static String serializeSection(final String document, final String config, final String section,
+			final boolean includeAttributes) throws Exception {
 		final StringBuilder out = new StringBuilder();
-		final boolean[] inBody = { false };
+		final boolean[] inSection = { false };
 		final SAXParser parser = new SAXParser();
 		final TagBalancer balancer = new TagBalancer();
 		final String[] configs = config.split(">");
@@ -73,9 +79,9 @@ class TagBalancerTest {
 			@Override
 			public void startElement(final String uri, final String local, final String qName, final Attributes atts) {
 				final String name = qName.toLowerCase();
-				if (name.equals("body")) {
-					inBody[0] = true;
-					if (includeBodyAttributes) {
+				if (name.equals(section)) {
+					inSection[0] = true;
+					if (includeAttributes) {
 						out.append('[');
 						for (int i = 0; i < atts.getLength(); i++) {
 							out.append(i == 0 ? "" : " ").append(atts.getQName(i).toLowerCase()).append('=')
@@ -83,7 +89,7 @@ class TagBalancerTest {
 						}
 						out.append("] ");
 					}
-				} else if (inBody[0]) {
+				} else if (inSection[0]) {
 					out.append('<').append(name);
 					for (int i = 0; i < atts.getLength(); i++) {
 						out.append(' ').append(atts.getQName(i).toLowerCase()).append("=\"").append(atts.getValue(i))
@@ -96,16 +102,16 @@ class TagBalancerTest {
 			@Override
 			public void endElement(final String uri, final String local, final String qName) {
 				final String name = qName.toLowerCase();
-				if (name.equals("body")) {
-					inBody[0] = false;
-				} else if (inBody[0] && !VOID.contains(name)) {
+				if (name.equals(section)) {
+					inSection[0] = false;
+				} else if (inSection[0] && !VOID.contains(name)) {
 					out.append("</").append(name).append('>');
 				}
 			}
 
 			@Override
 			public void characters(final char[] ch, final int start, final int length) {
-				if (inBody[0]) {
+				if (inSection[0]) {
 					out.append(ch, start, length);
 				}
 			}
@@ -435,9 +441,7 @@ class TagBalancerTest {
 	/**
 	 * A noscript in the head, as pages load a style sheet late with a copy for no script (2026-11-30, real-site test
 	 * §22: MathWorld). It opened the body, and the body start tag after the head was dropped with its attributes: the
-	 * rules on the body's id and classes matched nothing. It stays in the head now, with the head elements and the empty
-	 * elements it holds; another element ends it and opens the body, so a noscript left open does not take the page. A
-	 * noscript in the body is an element of the body as before.
+	 * rules on the body's id and classes matched nothing.
 	 */
 	@ParameterizedTest
 	@CsvSource(delimiter = '|', textBlock = """
@@ -452,6 +456,87 @@ class TagBalancerTest {
 		this.assertBody(document, expected);
 	}
 
+	/** On bidster.net (2026-12-20) a tracking div moved the following style sheet past the body start. */
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"<div><img src=\"https://mc.yandex.ru/watch/1\" style=\"position:absolute;left:-9999px\"></div>",
+			"<p>before <a href=\"#\"><span>nested</span></a> after</p>",
+			"<div><noscript><p>nested</p></noscript>after</div>",
+			"<object><span>fallback</span></object>",
+			"before <custom-element>hidden</custom-element> after" })
+	void closedHeadNoscriptKeepsTheStyleSheets(final String content) throws Exception {
+		final String styles = "<link rel=\"stylesheet\" href=\"index.css\">"
+				+ "<style>:root{--bg-dark:#101011}body{background:var(--bg-dark)}</style>";
+		final String document = "<!DOCTYPE html><html><head><noscript>" + content + "</noscript>" + styles
+				+ "</head><body class=dark>visible</body></html>";
+		for (final String config : java.util.List.of("legacy.xml", "html4.xml", "legacy.xml>html4.xml")) {
+			assertEquals("<noscript></noscript>" + styles, serializeSection(document, config, "head", false), config);
+			assertEquals("[class=dark] " + content + "visible", serializeBody(document, config, true), config);
+		}
+	}
+
+	/** The banner in an ad iframe has neither an explicit head nor a body start tag (2026-12-20). */
+	@Test
+	void headNoscriptBannerAtEndOfDocument() throws Exception {
+		final String document = "<SCRIPT>impAwidth = 728;</SCRIPT>\n"
+				+ "<NOSCRIPT><A HREF=\"x\" TARGET=\"_top\"><IMG SRC=\"ad.gif\" WIDTH=\"728\" HEIGHT=\"90\" BORDER=\"0\"></A></NOSCRIPT>";
+		assertEquals("<a href=\"x\" target=\"_top\"><img src=\"ad.gif\" width=\"728\" height=\"90\" border=\"0\"></a>",
+				serializeBody(document, "legacy.xml", false));
+	}
+
+	/** Keep head metadata and direct trackers separate from visible fallback content (2026-12-20). */
+	@ParameterizedTest
+	@ValueSource(strings = { "legacy.xml", "html4.xml", "legacy.xml>html4.xml" })
+	void headNoscriptKeepsDirectTrackersInHead(final String config) throws Exception {
+		final String trackers = "<img src=\"pixel\"><iframe src=\"tracker\">fallback</iframe>";
+		final String document = "<head><noscript>" + trackers + "<p>first</p></noscript><meta name=\"m\">"
+				+ "</head><body class=\"k\">tail";
+		assertEquals("<noscript>" + trackers + "</noscript><meta name=\"m\">",
+				serializeSection(document, config, "head", false));
+		assertEquals("[class=k] <p>first</p>tail", serializeBody(document, config, true));
+	}
+
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', textBlock = """
+			<noscript><p>Sorry, your browser does not support JavaScript.</p></noscript><head><title>t</title></head><body>tail | [] <p>Sorry, your browser does not support JavaScript.</p>tail
+			<head></head><noscript><div>X</div></noscript><body>tail | [] <noscript><div>X</div></noscript>tail
+			<head><noscript>first</noscript><style>p{}</style><noscript><p>second</p></noscript></head><body class=k>tail | [class=k] first<p>second</p>tail
+			<head><noscript>first</noscript></head><div>next</div> | [] first<div>next</div>
+			<head><noscript><p>first</p></noscript></head>next | [] <p>first</p>next
+			<head><noscript>first</noscript></head>next<body class=k>tail | [class=k] firstnexttail
+			<head><noscript>first</noscript></head><noscript>next</noscript><body class=k>tail | [class=k] first<noscript>next</noscript>tail
+			<head><noscript><div>first</div></head><body id=b><p>next</p> | [id=b] <div>first</div><p>next</p>
+			<head><noscript><p>first</p><body id=b>next | [id=b] <p>first</p>next
+			<head><noscript><p>first</p></head></noscript><body id=b>next | [id=b] <p>first</p>next
+			<head><noscript><div>first</div><p>last | [] <div>first</div><p>last</p>
+			<head><noscript>plain text | [] plain text
+			<head><noscript><div>first</noscript></head><body>visible | [] <div>firstvisible</div>
+			<head><noscript><svg><title/><path/></svg></noscript><title>title</title></head><body>visible | [] <svg><title></title><path></path></svg>visible
+			<head><noscript><img src=x><iframe src=y></iframe></head><body>visible | [] visible
+			<head><noscript></head><div>visible</div></noscript><body>tail | [] <div>visible</div>tail
+			<head><noscript><div>first</div></noscript><noscript><p>visible</p><body>tail | [] <div>first</div><p>visible</p>tail
+			<head></head><body><noscript><div><span>visible</span></div></noscript> | [] <noscript><div><span>visible</span></div></noscript>
+			""")
+	void noscriptRecoveryAndBodyContent(final String document, final String expected) throws Exception {
+		for (final String config : java.util.List.of("legacy.xml", "html4.xml", "legacy.xml>html4.xml")) {
+			assertEquals(expected, serializeBody("<!DOCTYPE html><html>" + document + "</html>", config, true), config);
+		}
+	}
+
+	@Test
+	void headNoscriptStopsWaitingAtTheBodyBudget() throws Exception {
+		for (final String content : java.util.List.of("x".repeat(257), "<img>".repeat(1024))) {
+			this.assertBody("<head><noscript><div>" + content + "</div></noscript><body class=late>tail",
+					"[] <div>" + content + "</div>tail");
+		}
+		// Each part fits alone. Together they exhaust the same budget (2026-12-20).
+		for (final String part : java.util.List.of("x".repeat(129), "<img>".repeat(512))) {
+			final String content = "<div>" + part + "</div>";
+			this.assertBody("<head>" + ("<noscript>" + content + "</noscript>").repeat(2) + "<body class=late>tail",
+					"[] " + content + content + "tail");
+		}
+	}
+
 	/** A tracking pixel inside a p in a head noscript cost the body its class (2026-12-19, mdw.ac.at). */
 	@ParameterizedTest
 	@CsvSource(delimiter = '|', value = {
@@ -459,6 +544,9 @@ class TagBalancerTest {
 			"<head><div id=d><img src=x></div></head><body class=k>y | [class=k] <div id=\"d\"><img src=\"x\"></div>y",
 			"<head><img src=x> <img src=y></head><body class=k>z | [class=k] <img src=\"x\"> <img src=\"y\">z",
 			"<head><noscript><p><img src=x.png alt=\"\"></p></noscript> <style>.boxed .t{color:red}</style>"
+					+ "<link href=a.css></head><body class=boxed><p class=t>TEXT</p>"
+					+ " | [class=boxed] <p><img src=\"x.png\" alt=\"\"></p><p class=\"t\">TEXT</p>",
+			"<head><noscript><p><img src=x.png alt=\"\"></p> <style>.boxed .t{color:red}</style>"
 					+ "<link href=a.css></head><body class=boxed><p class=t>TEXT</p>"
 					+ " | [class=boxed] <p><img src=\"x.png\" alt=\"\"></p> <style>.boxed .t{color:red}</style>"
 					+ "<link href=\"a.css\"><p class=\"t\">TEXT</p>",
