@@ -1210,6 +1210,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		// Find the matching start tag
 		int close = 0;
 		boolean passedSpecial = false;
+		final boolean anyOtherEndTag = isAnyOtherEndTag(prop, element);
 		for (int i = this.fElementStack.top - 1; i >= 0; i--) {
 			final Info info = this.fElementStack.data[i];
 			if (info.prop.code == HTMLElements.HTML || info.prop.code == HTMLElements.HEAD) {
@@ -1232,7 +1233,14 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 				break;
 			}
 			// A form </form> took off the stack is not there any more (codex's third review)
-			passedSpecial |= !info.removed && isSpecial(info);
+			passedSpecial |= !info.removed && this.isSpecial(info, i);
+			if (passedSpecial && anyOtherEndTag) {
+				// The HTML Standard's "any other end tag" (span, noscript, label ...) is ignored when a special element is
+				// open above its start tag (2026-12-22, measured round 114 of COPPER 4, unas.eu: the no-script fallback
+				// <noscript><div class="loaded"></noscript> after <body> left the div open around the page in Chrome,
+				// which hid the loader; </noscript> closed the div, and the white loader covered every page)
+				break;
+			}
 			if (prop.contains(ElementProps.SET_ALTERNATES)
 					&& prop.contains(ElementProps.SET_ALTERNATES, info.prop.code)) {
 				// Alternative tag
@@ -1300,7 +1308,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 						&& prop.contains(ElementProps.SET_CLOSE_CLOSES, parent.prop.code)) {
 					continue;
 				}
-				if (!isFormattingElement(info.prop.code) && !isSpecial(info)) {
+				if (!isFormattingElement(info.prop.code) && !this.isSpecial(info, this.fElementStack.top)) {
 					// The others (span, label, custom elements, svg ...) end for good, as the adoption agency removes
 					// them from the stack: reopened, a hidden span closed by </a> hid the rest of the document, and
 					// each </b> reopened every span opened inside the b's, a square of copies (2026-12-20, codex review
@@ -1511,9 +1519,56 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			"td", "template", "textarea", "tfoot", "th", "thead", "title", "tr", "track", "ul", "wbr", "xmp", "mi", "mo",
 			"mn", "ms", "mtext", "annotation-xml", "foreignobject", "desc"));
 
-	private static boolean isSpecial(final Info info) {
+	/**
+	 * The end tags the HTML Standard's "in body" mode handles by name (and those of the table, select and frameset
+	 * modes): every other end tag of a known HTML element is "any other end tag". Elements unknown to the element table
+	 * (custom elements, svg, math) keep their own rule in endElement.
+	 */
+	private static final java.util.Set<String> NAMED_END_TAGS = new java.util.HashSet<>(java.util.Arrays.asList(
+			"html", "head", "body", "template", "address", "article", "aside", "blockquote", "button", "center",
+			"details", "dialog", "dir", "div", "dl", "fieldset", "figcaption", "figure", "footer", "header", "hgroup",
+			"listing", "main", "menu", "nav", "ol", "pre", "search", "section", "summary", "ul", "form", "p", "li", "dd",
+			"dt", "h1", "h2", "h3", "h4", "h5", "h6", "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small",
+			"strike", "strong", "tt", "u", "applet", "marquee", "object", "br", "table", "caption", "col", "colgroup",
+			"tbody", "thead", "tfoot", "tr", "td", "th", "select", "option", "optgroup", "frameset", "frame", "script",
+			"style", "title", "textarea", "xmp", "iframe", "noembed", "noframes", "plaintext"));
+
+	private static boolean isAnyOtherEndTag(final ElementProp prop, final QName element) {
+		if (prop.code == HTMLElements.UNKNOWN) {
+			return false;
+		}
+		final String local = element.getLocalpart() == null ? element.getRawname() : element.getLocalpart();
+		return local != null && !NAMED_END_TAGS.contains(local.toLowerCase(java.util.Locale.ROOT));
+	}
+
+	/** The special elements of MathML and SVG: special only inside a math or an svg element. */
+	private static final java.util.Set<String> MATH_SPECIAL = new java.util.HashSet<>(
+			java.util.Arrays.asList("mi", "mo", "mn", "ms", "mtext", "annotation-xml"));
+	private static final java.util.Set<String> SVG_SPECIAL = new java.util.HashSet<>(
+			java.util.Arrays.asList("foreignobject", "desc"));
+
+	/**
+	 * Whether the element at {@code index} of the stack is special. The MathML and SVG ones only inside math or svg
+	 * (codex review 2026-12-22: an HTML {@code <mi>} in a hidden span kept the span open over the rest of the page).
+	 */
+	private boolean isSpecial(final Info info, final int index) {
+		final String local = localName(info);
+		if (local == null || !SPECIAL.contains(local)) {
+			return false;
+		}
+		if (MATH_SPECIAL.contains(local)) {
+			// the lowest math element is kept by the stack: a scan here made broken pages cubic (codex review)
+			return this.fElementStack.firstMath() >= 0 && this.fElementStack.firstMath() < index;
+		}
+		if (SVG_SPECIAL.contains(local)) {
+			return this.fElementStack.firstSvg() >= 0 && this.fElementStack.firstSvg() < index;
+		}
+		return true;
+	}
+
+	private static String localName(final Info info) {
 		final String local = info.qname.getLocalpart() == null ? info.qname.getRawname() : info.qname.getLocalpart();
-		return local != null && SPECIAL.contains(local.toLowerCase(java.util.Locale.ROOT));
+		return local == null ? null : local.toLowerCase(java.util.Locale.ROOT);
 	}
 
 	private static boolean isPhrasingContent(final Info info) {

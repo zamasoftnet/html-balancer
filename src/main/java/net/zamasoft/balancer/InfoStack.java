@@ -117,6 +117,9 @@ class InfoStack {
 	 */
 	private int math;
 
+	/** The index of the lowest svg and math element, -1 for none (TagBalancer.isSpecial asks it for each element). */
+	private int firstSvg = -1, firstMath = -1;
+
 	/** Told true when the first svg element is pushed and false when the last one is popped, or null. */
 	java.util.function.Consumer<Boolean> svgListener;
 
@@ -132,10 +135,18 @@ class InfoStack {
 			data = newarray;
 		}
 		data[top++] = info;
-		if (isSvg(info) && svg++ == 0 && svgListener != null) {
-			svgListener.accept(Boolean.TRUE);
+		if (isSvg(info)) {
+			if (firstSvg < 0) {
+				firstSvg = top - 1;
+			}
+			if (svg++ == 0 && svgListener != null) {
+				svgListener.accept(Boolean.TRUE);
+			}
 		}
 		if (isMath(info)) {
+			if (firstMath < 0) {
+				firstMath = top - 1;
+			}
 			++math;
 		}
 	} // push(Info)
@@ -148,6 +159,12 @@ class InfoStack {
 	/** Pops the top item off of the stack. */
 	public Info pop() {
 		final Info info = data[--top];
+		if (top == firstSvg) {
+			firstSvg = -1;
+		}
+		if (top == firstMath) {
+			firstMath = -1;
+		}
 		if (isSvg(info) && --svg == 0 && svgListener != null) {
 			svgListener.accept(Boolean.FALSE);
 		}
@@ -161,6 +178,7 @@ class InfoStack {
 	public void clear() {
 		top = 0;
 		math = 0;
+		firstSvg = firstMath = -1;
 		if (svg != 0) {
 			svg = 0;
 			if (svgListener != null) {
@@ -180,6 +198,14 @@ class InfoStack {
 
 	boolean hasMath() {
 		return math > 0;
+	}
+
+	int firstSvg() {
+		return firstSvg;
+	}
+
+	int firstMath() {
+		return firstMath;
 	}
 
 	private static boolean isMath(final Info info) {

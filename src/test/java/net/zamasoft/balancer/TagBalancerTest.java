@@ -189,6 +189,16 @@ class TagBalancerTest {
 			<section><form><div><div><h2>t</h2><div>x</div></form><div class=a>y</div></section>z | <section><form><div><div><h2>t</h2><div>x</div><div class="a">y</div></div></div></form></section>z
 			<div><form><p>a</form>b</div> | <div><form><p>a</p></form>b</div>
 			<div><form><span>a</form>b</span>c</div> | <div><form><span>ab</span></form>c</div>
+			# Any other end tag (span, noscript, label ...) is ignored while a special element is open above its start tag (unas.eu)
+			<noscript><div class=l></noscript>x<noscript></div></noscript>y | <noscript><div class="l">x<noscript></noscript></div></noscript>y
+			<span class=x><div>a</span>b</div>c | <span class="x"><div>ab</div>c</span>
+			<label><div>a</label>b</div>c | <label><div>ab</div>c</label>
+			<span><b>a</span>b | <span><b>a</b></span><b>b</b>
+			# An HTML mi, desc or foreignObject is not special: only the MathML and SVG ones are (codex review)
+			<span class=h><mi></span>x | <span class="h"><mi></mi></span>x
+			<span class=h><desc></span>x | <span class="h"><desc></desc></span>x
+			<span class=h><math><mi></span>x | <span class="h"><math><mi>x</mi></math></span>
+			<span class=h><svg><desc></span>x | <span class="h"><svg><desc>x</desc></svg></span>
 			<form><div>a</form><form><div>b</div></form>c | <form><div>a<form><div>b</div></form>c</div></form>
 			# A form start tag is ignored while the form element pointer is set (lwn.net); a form in a table is empty
 			<div><form id=c><input> text <p></div><div><form id=l><label>u<input></label></form><form id=s><input></form></div> | <div><form id="c"><input> text <p></p></form></div><div><label>u<input></label><form id="s"><input></form></div>
