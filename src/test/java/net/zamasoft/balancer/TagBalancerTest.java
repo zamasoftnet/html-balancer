@@ -1,6 +1,8 @@
 package net.zamasoft.balancer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.StringReader;
 
@@ -261,6 +263,15 @@ class TagBalancerTest {
 			# A label in a label stays in it (2026-12-19, gsmpunt.nl's colour filters)
 			<div class=h><label><div><input><label for=a>S</label><span>T</span></div></label></div>b | <div class="h"><label><div><input><label for="a">S</label><span>T</span></div></label></div>b
 			<label>a<label>b</label>c</label>d | <label>a<label>b</label>c</label>d
+			# A < right before the end tag is text; neko 4 lost the end tag with it, and the rest of the document became the
+			# text of the element (2026-12-23, measured round 68 of COPPER 4, schneevonmorgen.com's <title>)
+			<style>a<</style><p>b</p> | <style>a<</style><p>b</p>
+			<textarea>a<</textarea>b | <textarea>a<</textarea>b
+			<svg><title>a<</title></svg><p>b</p> | <svg><title>a<</title></svg><p>b</p>
+			# A slash between attributes is skipped; neko 4 dropped the attributes after it (2026-12-23, damnet.com)
+			<img src="a"/ width="30">t | <img src="a" width="30">t
+			# The first of two attributes with one name counts
+			<p id=a id=b>t</p> | <p id="a">t</p>
 			""")
 	void sameTreeAsChrome(final String html, final String chrome) throws Exception {
 		assertEquals(chrome, body("<!DOCTYPE html>", html, "legacy.xml"), "legacy.xml");
@@ -610,6 +621,127 @@ class TagBalancerTest {
 			""")
 	void templateInHeadKeepsTheHead(final String document, final String expected) throws Exception {
 		this.assertBody(document, expected);
+	}
+
+	/** A title or style whose text ends with a {@code <} ends at its end tag (see {@link #sameTreeAsChrome}). */
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', textBlock = """
+			<head><title>a<</title></head><body class=k><p>x</p></body> | [class=k] <p>x</p>
+			<head><style>p{}<</style></head><body class=k><p>x</p></body> | [class=k] <p>x</p>
+			<head><title>a<<</title><style>p{}</style></head><body class=k><p>x</p></body> | [class=k] <p>x</p>
+			""")
+	void rawTextEndsAfterALessThanSign(final String document, final String expected) throws Exception {
+		this.assertBody(document, expected);
+	}
+
+	/**
+	 * The encoding of a byte stream comes from its meta element anywhere in the head, as in Chrome: after a style sheet
+	 * larger than the 64 KB neko 5 keeps by default, and after text (2026-12-23, the change to neko 5).
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = { "", "<title>t</title>;", "<style>STYLE</style>" })
+	void metaCharsetAnywhereInTheHead(final String before) throws Exception {
+		final String document = "<!DOCTYPE html><html><head>" + before.replace("STYLE", "a{}".repeat(50_000))
+				+ "<meta charset=utf-8></head><body><p>\u65e5\u672c</p></body></html>";
+		final StringBuilder text = new StringBuilder();
+		final SAXParser parser = new SAXParser();
+		parser.setProperty("http://cyberneko.org/html/properties/default-encoding", "ISO-2022-JP");
+		parser.setContentHandler(new DefaultHandler() {
+			private boolean paragraph;
+
+			@Override
+			public void startElement(final String uri, final String local, final String qName, final Attributes atts) {
+				this.paragraph = qName.equalsIgnoreCase("p");
+			}
+
+			@Override
+			public void characters(final char[] ch, final int start, final int length) {
+				if (this.paragraph) {
+					text.append(ch, start, length);
+				}
+			}
+		});
+		parser.parse(new InputSource(
+				new java.io.ByteArrayInputStream(document.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+		assertEquals("\u65e5\u672c", text.toString());
+	}
+
+	/**
+	 * An unknown element before the head opens the body, as in Chrome; it used to be started before the body and ended in
+	 * it (2026-12-24, the names that neko 5 dropped, such as xml and blink, came to it too). The html start tag written
+	 * wrong ({@code <html">}) opens no body: the style after it stays in the head.
+	 */
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', textBlock = """
+			body | <html><x-app>a</x-app><p>b</p></html> | <x-app>a</x-app><p>b</p>
+			body | <x-app>a</x-app><p>b</p> | <x-app>a</x-app><p>b</p>
+			body | <html><xml style="display:none">a</xml><p>b</p></html> | <xml style="display:none">a</xml><p>b</p>
+			body | <blink>a</blink><p>b</p> | <blink>a</blink><p>b</p>
+			body | <html><hgroup><h1>a</h1></hgroup><p>b</p></html> | <hgroup><h1>a</h1></hgroup><p>b</p>
+			head | <html"><style>p{}</style><title>t</title><p>b</p></html> | <style>p{}</style><title>t</title>
+			""")
+	void unknownElementBeforeTheHeadOpensTheBody(final String section, final String document, final String expected)
+			throws Exception {
+		for (final String config : new String[] { "legacy.xml", "html4.xml" }) {
+			assertEquals(expected, serializeSection(document, config, section, false), config);
+		}
+	}
+
+	/**
+	 * An svg left open by a document that ended in an exception is not open in the next one (2026-12-24). The balancer holds
+	 * this one back until it knows where the body starts, so it is not on its stack to be closed.
+	 */
+	@Test
+	void svgOfAFailedDocumentIsNotOpenInTheNext() throws Exception {
+		final StringBuilder names = new StringBuilder();
+		final SAXParser parser = new SAXParser();
+		parser.setProperty("http://cyberneko.org/html/properties/filters",
+				new org.htmlunit.cyberneko.xerces.xni.parser.XMLDocumentFilter[] { new TagBalancer() });
+		parser.setContentHandler(new DefaultHandler() {
+			@Override
+			public void startElement(final String uri, final String local, final String qName, final Attributes atts) {
+				names.append(qName.toLowerCase()).append(' ');
+			}
+		});
+		final java.io.Reader failing = new java.io.Reader() {
+			private final StringReader start = new StringReader("<head><noscript><svg>");
+
+			@Override
+			public int read(final char[] buffer, final int offset, final int length) throws java.io.IOException {
+				final int count = this.start.read(buffer, offset, length);
+				if (count < 0) {
+					throw new java.io.IOException("lost");
+				}
+				return count;
+			}
+
+			@Override
+			public void close() {
+				// nothing to close
+			}
+		};
+		org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
+				() -> parser.parse(new InputSource(failing)));
+		names.setLength(0);
+		parser.parse(new InputSource(new StringReader("<head><title><p>a</p></title></head><body>b</body>")));
+		assertEquals("html head title body ", names.toString());
+	}
+
+	/**
+	 * The sets of the tables hold no name that neko does not know: it would stand for every unknown element. neko 5
+	 * dropped blink, which the end tag of a table closes and a param splits.
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = { "legacy.xml", "html4.xml" })
+	void namesNekoDoesNotKnowAreNotEveryUnknownElement(final String config) {
+		final ElementProps props = ElementProps.getElementProps(config);
+		final short unknown = org.htmlunit.cyberneko.HTMLElements.UNKNOWN;
+		assertFalse(props.getElementProp(org.htmlunit.cyberneko.HTMLElements.TABLE)
+				.contains(ElementProps.SET_CLOSE_CLOSES, unknown));
+		assertFalse(props.getElementProp(org.htmlunit.cyberneko.HTMLElements.PARAM)
+				.contains(ElementProps.SET_OPEN_SPLITS, unknown));
+		assertTrue(props.getElementProp(org.htmlunit.cyberneko.HTMLElements.TD)
+				.contains(ElementProps.SET_CLOSE_CLOSES, unknown));
 	}
 
 	/** The body's attributes and the elements and text in it, after the balancer. */

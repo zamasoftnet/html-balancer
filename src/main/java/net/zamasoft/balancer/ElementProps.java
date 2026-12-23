@@ -2,6 +2,7 @@ package net.zamasoft.balancer;
 
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -270,11 +271,17 @@ public class ElementProps {
 				}
 				this.buff = null;
 				if (!list.isEmpty()) {
+					// A name neko does not know has the code of every unknown element: in a set it would stand for all of
+					// them, custom elements too (2026-12-23: neko 5 dropped blink, layer, multicol, spacer and others)
 					short[] codes = new short[list.size()];
-					for (int i = 0; i < list.size(); ++i) {
-						HTMLElements.Element close = getHTMLElement((String) list.get(i));
-						codes[i] = close.code;
+					int count = 0;
+					for (final String name : list) {
+						final short code = getHTMLElement(name).code;
+						if (code != HTMLElements.UNKNOWN || name.equals("UNKNOWN")) {
+							codes[count++] = code;
+						}
 					}
+					codes = Arrays.copyOf(codes, count);
 					if (qName.equals("tagset")) {
 						this.tagsets.put(this.tagsetName, list);
 					} else if (qName.equals("alternates")) {

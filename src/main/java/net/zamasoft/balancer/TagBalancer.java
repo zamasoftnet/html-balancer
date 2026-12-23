@@ -14,10 +14,10 @@ import org.htmlunit.cyberneko.xerces.xni.XMLDocumentHandler;
 import org.htmlunit.cyberneko.xerces.xni.XMLLocator;
 import org.htmlunit.cyberneko.xerces.xni.XMLString;
 import org.htmlunit.cyberneko.xerces.xni.XNIException;
-import org.htmlunit.cyberneko.xerces.xni.parser.XMLComponentManager;
 import org.htmlunit.cyberneko.xerces.xni.parser.XMLConfigurationException;
 import org.htmlunit.cyberneko.xerces.xni.parser.XMLDocumentFilter;
 import org.htmlunit.cyberneko.xerces.xni.parser.XMLDocumentSource;
+import org.htmlunit.cyberneko.xerces.xni.parser.XMLParserConfiguration;
 import org.htmlunit.cyberneko.HTMLComponent;
 import org.htmlunit.cyberneko.HTMLElements;
 import org.htmlunit.cyberneko.filters.DefaultFilter;
@@ -421,7 +421,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	} // getRecognizedProperties():String[]
 
 	/** Resets the component. */
-	public void reset(XMLComponentManager manager) throws XMLConfigurationException {
+	public void reset(XMLParserConfiguration manager) throws XMLConfigurationException {
 		// get features
 		this.fNamespaces = manager.getFeature(NAMESPACES);
 		this.fDocumentFragment = manager.getFeature(DOCUMENT_FRAGMENT);
@@ -429,7 +429,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		// get properties
 		this.fNamesElems = getNamesValue(String.valueOf(manager.getProperty(NAMES_ELEMS)));
 		this.fNamesAttrs = getNamesValue(String.valueOf(manager.getProperty(NAMES_ATTRS)));
-	} // reset(XMLComponentManager)
+	} // reset(XMLParserConfiguration)
 
 	/** Sets a feature. */
 	public void setFeature(String featureId, boolean state) throws XMLConfigurationException {
@@ -731,16 +731,14 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		final boolean headElement = prop.code == HTMLElements.NOSCRIPT && !this.fDocumentFragment && !this.fSeenBodyElement
 				? !this.headEnded : prop.is(ElementProps.FLAG_HEAD);
 		if (!this.fDocumentFragment && !this.fSeenBodyElement && !headElement
-				&& (this.fSeenHeadElement || prop.code != HTMLElements.UNKNOWN)
+				&& (this.fSeenHeadElement || !isBrokenRoot(prop, element))
 				&& !((prop.is(ElementProps.FLAG_EMPTY) || prop.code == HTMLElements.IFRAME) && this.inHeadContainer())
 				&& !this.inHeadTemplate()) {
 			// Starting a non-head element implicitly opens body (the HTML Standard transition
 			// from "before head"/"in head" to "in body").
 			// Once head is established, move all elements, including unknown ones, into body as before
 			// (renders custom tags in head as body text; covered by 1100-HEAD/unknown).
-			// Only before head, do not trigger this for unknown elements: opening body for a malformed
-			// unknown root (such as <html">) causes subsequent style/link/title elements to bypass head
-			// processing and lose styles (0120-flow/012-margin).
+			// Only before head, do not trigger this for a malformed root (see isBrokenRoot).
 			// Previously, this completion only applied to documents where head had been seen. In fragments
 			// without body, elements flowed unwrapped outside html/body, and downstream synthesis injected
 			// html/head/body inside open elements, corrupting the entire tree (observed in e-Gov legislation
@@ -901,6 +899,16 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			}
 		}
 	}// startElement(QName,XMLAttributes,Augmentations)
+
+	/**
+	 * Whether an element is a root start tag written wrong ({@code <html">}). Opening body for it would make the style, link
+	 * and title elements after it bypass the head and lose their styles (copper4's 0120-flow/012-margin). Until 2026-12-24
+	 * every unknown element was taken for one, so {@code <html><my-app>text</my-app>} opened body inside {@code my-app}, and
+	 * {@code </my-app>} came before the end of body.
+	 */
+	private static boolean isBrokenRoot(final ElementProp prop, final QName element) {
+		return prop.code == HTMLElements.UNKNOWN && element.getRawname().regionMatches(true, 0, "html", 0, 4);
+	}
 
 	private QName createQName(String tagName) {
 		tagName = modifyName(tagName, this.fNamesElems);

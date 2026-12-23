@@ -33,7 +33,7 @@ tasks.named('processResources').configure {
 }
 
 dependencies {
-    api 'org.htmlunit:neko-htmlunit:4.21.0'
+    api 'org.htmlunit:neko-htmlunit:5.10.0'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
