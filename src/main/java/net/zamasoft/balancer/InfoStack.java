@@ -43,8 +43,10 @@ class Info {
 	public boolean removed;
 
 	/**
-	 * A textarea whose content has not started: a line feed that starts it is dropped, as the HTML Standard's parser
-	 * does after the start tag (2026-10-09; the scanner does it for pre and listing).
+	 * A textarea, pre or listing whose content has not started: a line feed that starts it is dropped, as the HTML
+	 * Standard's parser does after the start tag (textarea 2026-10-09; pre and listing 2026-12-24: the scanner was
+	 * taken to drop it for them and does not, so every code block that starts on the line after its start tag was
+	 * printed with an empty first line).
 	 */
 	boolean dropsLineFeed;
 

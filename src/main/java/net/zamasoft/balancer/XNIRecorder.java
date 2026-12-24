@@ -38,12 +38,24 @@ public class XNIRecorder {
 
 	/**
 	 * True while {@link #refeed} replays the events: what the handler gives the recorder then is dropped. It stays
-	 * true when the handler throws, so the recorder keeps dropping events and replays nothing from then on.
+	 * true when the handler throws, so the recorder keeps dropping events and replays nothing until {@link #reset}.
 	 */
 	private boolean replaying = false;
 
 	public void mark() {
 		this.recording = true;
+	}
+
+	/**
+	 * Puts the recorder in the state of a new one, at the start of a document. A document that ended before its
+	 * replay (its input failed, or the handler threw) left its events here and the recorder recording, or replaying:
+	 * the next document got those events with its own, a fragment (which is not recorded) lost everything but its
+	 * start tags, and after a replay that had failed nothing was replayed any more (2026-12-24).
+	 */
+	public void reset() {
+		this.events.clear();
+		this.recording = false;
+		this.replaying = false;
 	}
 
 	public void refeed(XMLDocumentHandler handler) {

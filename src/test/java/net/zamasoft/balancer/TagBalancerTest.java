@@ -245,9 +245,11 @@ class TagBalancerTest {
 			<div><p>a</p></body></html><p>b</p> | <div><p>a</p><p>b</p></div>
 			<p>a</body><p>b | <p>a</p><p>b</p>
 			<p>a</p></body></html><head><title>t</title></head><body class=y><p>b</p></body></html> | <p>a</p><title>t</title><p>b</p>
-			# A line feed right after the start tag of a textarea is dropped (the scanner drops it after a pre)
+			# A line feed right after the start tag of a textarea, a pre or a listing is dropped
 			<textarea>&#10;x</textarea>y | <textarea>x</textarea>y
 			<textarea>&#10;</textarea>y | <textarea></textarea>y
+			<pre>&#10;x</pre>y | <pre>x</pre>y
+			<listing>&#10;x</listing>y | <listing>x</listing>y
 			# A self-closing title inside svg is an element; it took the rest of the document as its text (2026-11-25, Spring's documentation)
 			<p>a</p><svg><title/><path d="M0"/></svg><p>b</p> | <p>a</p><svg><title></title><path d="M0"></path></svg><p>b</p>
 			<svg><svg></svg><title/><g></g></svg><p>b</p> | <svg><svg></svg><title></title><g></g></svg><p>b</p>
@@ -494,6 +496,21 @@ class TagBalancerTest {
 			assertEquals("<noscript></noscript>" + styles, serializeSection(document, config, "head", false), config);
 			assertEquals("[class=dark] " + content + "visible", serializeBody(document, config, true), config);
 		}
+	}
+
+	/**
+	 * A pre that starts on the line after its start tag has no empty first line; only the first line feed is dropped
+	 * (2026-12-24: it was kept, the line feed in the source, not a character reference).
+	 */
+	@Test
+	void lineFeedAfterPreStartTagIsDropped() throws Exception {
+		assertEquals("<pre>a\nb</pre><pre>\nc</pre><pre>d</pre>",
+				serializeBody("<pre>\na\nb</pre><pre>\n\nc</pre><pre>d</pre>", "legacy.xml", false));
+		// Only as the first thing after the start tag: in or after a child element, or after a comment (which the
+		// serializer leaves out), the line feed is content
+		assertEquals("<pre><b>a</b>\nb</pre><pre>\nd</pre><pre><br>\ne</pre><pre><b>\nf</b></pre>", serializeBody(
+				"<pre><b>a</b>\nb</pre><pre><!--c-->\nd</pre><pre><br>\ne</pre><pre><b>\nf</b></pre>", "legacy.xml",
+				false));
 	}
 
 	/** The banner in an ad iframe has neither an explicit head nor a body start tag (2026-12-20). */

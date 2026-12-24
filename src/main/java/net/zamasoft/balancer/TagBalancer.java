@@ -491,6 +491,8 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		this.fSeenBodyElement = false;
 		this.fQuirks = true;
 		this.fFormPointer = null;
+		// What a document that ended before its body left in the recorder is not this document's (2026-12-24)
+		this.fRecorder.reset();
 		if (!this.fDocumentFragment) {
 			this.fRecorder.mark();
 		}
@@ -539,6 +541,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	/** Comment. */
 	public void comment(XMLString text, Augmentations augs) throws XNIException {
+		this.lineFeedIsNotFirst();
 		if (this.pendingBody != null && this.holdBodyEvent(text.length())) {
 			this.pendingBody.comment(text, augs);
 			return;
@@ -551,8 +554,20 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		this.fDocumentHandler.comment(text, augs);
 	} // comment(XMLString,Augmentations)
 
+	/**
+	 * Something other than text follows the start tag of the open element: a line feed after it is no longer the
+	 * first thing in a textarea, pre or listing, and stays ({@code Info.dropsLineFeed}; the HTML Standard ignores a
+	 * line feed only as the next token after the start tag).
+	 */
+	private void lineFeedIsNotFirst() {
+		if (this.fElementStack.top >= 1) {
+			this.fElementStack.peek().dropsLineFeed = false;
+		}
+	}
+
 	/** Processing instruction. */
 	public void processingInstruction(String target, XMLString data, Augmentations augs) throws XNIException {
+		this.lineFeedIsNotFirst();
 		if (this.pendingBody != null
 				&& this.holdBodyEvent((long) target.length() + (data == null ? 0 : data.length()))) {
 			this.pendingBody.processingInstruction(target, data, augs);
@@ -621,6 +636,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	/** Start element. */
 	public void startElement(final QName element, XMLAttributes attrs, final Augmentations augs) throws XNIException {
+		this.lineFeedIsNotFirst();
 		this.startElement(element, attrs, augs, false);
 	}
 
@@ -881,7 +897,8 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			this.fDocumentHandler.emptyElement(element, attrs, augs);
 		} else {
 			final Info info = new Info(prop, element, attrs);
-			info.dropsLineFeed = prop.code == HTMLElements.TEXTAREA;
+			info.dropsLineFeed = prop.code == HTMLElements.TEXTAREA || prop.code == HTMLElements.PRE
+					|| prop.code == HTMLElements.LISTING;
 			this.fElementStack.push(info);
 			if (prop.code == HTMLElements.FORM) {
 				this.fFormPointer = info;
@@ -933,6 +950,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	 * </p>
 	 */
 	public void emptyElement(final QName elem, XMLAttributes attrs, Augmentations augs) throws XNIException {
+		this.lineFeedIsNotFirst();
 		this.startElement(elem, attrs, augs, true);
 		final ElementProp prop = this.getElementProp(elem);
 		if (prop.is(ElementProps.FLAG_EMPTY)) {
@@ -1001,6 +1019,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	/** Start CDATA section. */
 	public void startCDATA(Augmentations augs) throws XNIException {
+		this.lineFeedIsNotFirst();
 		if (this.holdBodyEvent(0)) {
 			this.pendingBody.startCDATA(augs);
 			return;

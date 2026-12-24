@@ -1,6 +1,7 @@
 package org.htmlunit.cyberneko;
 
 import java.io.IOException;
+import java.util.BitSet;
 
 import org.htmlunit.cyberneko.HTMLElements.Element;
 import org.htmlunit.cyberneko.HTMLTagBalancer.Info;
@@ -22,6 +23,12 @@ public final class BalancerScanner extends HTMLScanner {
 
 	private boolean svgOpen;
 
+	/**
+	 * For each start tag, by its number in the document: whether the scanner was told, when it reported the tag, to
+	 * read what follows a self-closing script as markup. A document reads only what it has written here itself.
+	 */
+	private final BitSet selfClosingHonored = new BitSet();
+
 	public BalancerScanner(final HTMLConfiguration configuration) {
 		super(configuration);
 		this.fContentScanner = new ContentScanner() {
@@ -40,6 +47,29 @@ public final class BalancerScanner extends HTMLScanner {
 				} finally {
 					BalancerScanner.this.fByteStream = recorded;
 				}
+			}
+
+			/**
+			 * When a meta element changes the encoding, neko reads the document again from its start and does not report
+			 * the start tags it has reported before. The balancer answers a self-closing script by telling the scanner to
+			 * read what follows as markup ({@code TagBalancer#emptyElement}), and it is not asked for those tags: the
+			 * scanner repeats the answer it got the first time. 2026-12-24: without it, a self-closing script with
+			 * another start tag between it and the meta took the text up to the next script end tag as its content, and
+			 * the elements in it were lost; with no such end tag no later event was reported, not even the end of the
+			 * document, and the document had no content. (The same answer for an iframe needs no repeating: after an
+			 * iframe neko does not change the encoding any more.)
+			 */
+			@Override
+			protected int scanStartElement(final boolean[] empty) throws IOException {
+				final int number = BalancerScanner.this.fElementCount;
+				final boolean readAgain = number < BalancerScanner.this.fElementDepth;
+				final int result = super.scanStartElement(empty);
+				if (readAgain) {
+					BalancerScanner.this.fAllowSelfclosingScript_ = BalancerScanner.this.selfClosingHonored.get(number);
+				} else {
+					BalancerScanner.this.selfClosingHonored.set(number, BalancerScanner.this.fAllowSelfclosingScript_);
+				}
+				return result;
 			}
 		};
 	}
