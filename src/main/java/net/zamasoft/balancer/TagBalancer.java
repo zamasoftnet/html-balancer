@@ -228,6 +228,9 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		boolean paused;
 		int noscriptDepth;
 		int svgDepth;
+		int templateDepth;
+		/** A style or title that went to the head is open: its text and its end tag go there too (2026-12-25). */
+		boolean inHeadMetadata;
 
 		PendingBody() {
 			this.mark();
@@ -275,7 +278,23 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	}
 
 	private boolean holdingBody() {
-		return this.pendingBody != null && !this.pendingBody.paused;
+		return this.pendingBody != null && !this.pendingBody.paused && !this.pendingBody.inHeadMetadata;
+	}
+
+	/**
+	 * Metadata after a stray element in the head still goes to the head while the body waits: it concerns the whole
+	 * document wherever it is written (2026-12-25, copper4 round 116, tireguru.net: a p opened the body before the style
+	 * sheets, and the custom properties of :root came too late for the root). In a template it does nothing, and an svg
+	 * has a style and a title of its own.
+	 */
+	private boolean isHeadMetadata(final ElementProp prop) {
+		if (this.pendingBody.svgDepth > 0 || this.pendingBody.templateDepth > 0) {
+			return false;
+		}
+		return switch (prop.code) {
+		case HTMLElements.STYLE, HTMLElements.LINK, HTMLElements.META, HTMLElements.BASE, HTMLElements.TITLE -> true;
+		default -> false;
+		};
 	}
 
 	/** On overflow replay the prefix first, then let the caller process the current event normally. */
@@ -300,6 +319,9 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		} else if (this.holdBodyEvent(this.pendingBody.startSize(element, attrs))) {
 			if (prop.code == HTMLElements.NOSCRIPT && this.pendingBody.noscriptDepth > 0) {
 				++this.pendingBody.noscriptDepth;
+			}
+			if (prop.code == HTMLElements.TEMPLATE) {
+				++this.pendingBody.templateDepth;
 			}
 			if (svg && !selfClosing) {
 				if (++this.pendingBody.svgDepth == 1 && this.fElementStack.svgListener != null) {
@@ -327,6 +349,9 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			if (--pending.svgDepth == 0 && this.fElementStack.svgListener != null) {
 				this.fElementStack.svgListener.accept(Boolean.FALSE);
 			}
+		}
+		if (code == HTMLElements.TEMPLATE && pending.templateDepth > 0) {
+			--pending.templateDepth;
 		}
 		pending.inMetadata = false;
 		if (code == HTMLElements.HEAD) {
@@ -649,6 +674,12 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		}
 		this.fSeenAnything = true;
 		this.normalizeAttributes(attrs);
+		if ("image".equalsIgnoreCase(element.getRawname()) && !this.fElementStack.hasSvg()
+				&& !this.fElementStack.hasMath() && (this.pendingBody == null || this.pendingBody.svgDepth == 0)) {
+			// HTML reads an image as an img (HTML Standard 13.2.6.4.7; 2026-12-25, copper4 round 129, highfy.pk: the
+			// product photos of <image src="..."> were missing)
+			element.setValues(element.getPrefix(), "img", "img", element.getUri());
+		}
 		final ElementProp prop = this.getElementProp(element);
 		if (prop.code != HTMLElements.BODY) {
 			if (!this.holdingBody() && this.inHeadNoscript()) {
@@ -663,8 +694,11 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 				}
 			}
 			if (this.holdingBody()) {
-				this.holdBodyStart(prop, element, attrs, augs, selfClosing);
-				return;
+				if (!this.isHeadMetadata(prop)) {
+					this.holdBodyStart(prop, element, attrs, augs, selfClosing);
+					return;
+				}
+				this.pendingBody.inHeadMetadata = !prop.is(ElementProps.FLAG_EMPTY);
 			}
 		}
 		if (prop.code == HTMLElements.TEMPLATE) {
@@ -1160,6 +1194,9 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		if (this.pendingBody != null && this.holdBodyEvent(element.getRawname().length())
 				&& this.holdBodyEnd(element, augs)) {
 			return;
+		}
+		if (this.pendingBody != null) {
+			this.pendingBody.inHeadMetadata = false;
 		}
 		// get element information
 		ElementProp prop = this.getElementProp(element);

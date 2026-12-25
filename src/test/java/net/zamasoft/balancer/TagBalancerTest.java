@@ -259,6 +259,8 @@ class TagBalancerTest {
 			# (2026-11-26, Shopify's theme demo)
 			<p>a</p><svg><path d="M0"></svg><div>b</div> | <p>a</p><svg><path d="M0"></path></svg><div>b</div>
 			<svg><symbol id=x><path d="M0"></symbol></svg><div>b</div> | <svg><symbol id="x"><path d="M0"></path></symbol></svg><div>b</div>
+			<image src=a>b<p><IMAGE src=c>d</p> | <img src="a">b<p><img src="c">d</p>
+			<svg><image href=a></image></svg><image src=b>c | <svg><image href="a"></image></svg><img src="b">c
 			<svg><linearGradient id=g><stop offset=0></linearGradient></svg>b | <svg><lineargradient id="g"><stop offset="0"></stop></lineargradient></svg>b
 			<x-a><x-b>t</x-a>u | <x-a><x-b>t</x-b></x-a>u
 			<x-a>t</x-b>u</x-a>v | <x-a>tu</x-a>v
@@ -513,6 +515,30 @@ class TagBalancerTest {
 				false));
 	}
 
+	/**
+	 * Metadata after a stray element in the head goes to the head while the body waits (2026-12-25, copper4 round 116,
+	 * tireguru.net: the custom properties of :root came after the body's start). Expected: the head, then the body.
+	 */
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', textBlock = """
+			<head><p>s</p><style>:root{--a:red}</style><link href=a.css><meta name=m><base href=/><title>t</title></head><body class=k>x | <style>:root{--a:red}</style><link href="a.css"><meta name="m"><base href="/"><title>t</title> | [class=k] <p>s</p>x
+			<head><div><style>a{}</style><b>s</b><style>b{}</style></div><style>c{}</style></head><body class=k>x | <style>a{}</style><style>b{}</style><style>c{}</style> | [class=k] <div><b>s</b></div>x
+			<head><noscript><p>s</p><style>a{}</style>n</noscript><style>b{}</style></head><body class=k>x | <noscript><style>a{}</style></noscript><style>b{}</style> | [class=k] <p>s</p>nx
+			<head><div>s<style>a{}</style><template><style>t{}</style><template></template><style>u{}</style></template><style>b{}</style></head><body class=k>x | <style>a{}</style><style>b{}</style> | [class=k] <div>s<template><style>t{}</style><template></template><style>u{}</style></template>x</div>
+			<head><noscript><p>s</p><svg><title>g</title><style>g{}</style></svg><style>a{}</style></noscript></head><body class=k>x | <noscript><style>a{}</style></noscript> | [class=k] <p>s</p><svg><title>g</title><style>g{}</style></svg>x
+			<head></head><p>s</p><style>a{}</style><body class=k>x<style>b{}</style> | <style>a{}</style> | [class=k] <p>s</p>x<style>b{}</style>
+			<head><p>s</p><title/>t</title></head><body class=k>x | <title>t</title> | [class=k] <p>s</p>x
+			<head><p>s</p><link href=a.css /><style>a{} | <link href="a.css"><style>a{}</style> | [] <p>s</p>
+			""")
+	void metadataAfterStrayContentGoesToTheHead(final String document, final String head, final String body)
+			throws Exception {
+		for (final String config : java.util.List.of("legacy.xml", "html4.xml", "legacy.xml>html4.xml")) {
+			final String html = "<!DOCTYPE html><html>" + document;
+			assertEquals(head, serializeSection(html, config, "head", false), config);
+			assertEquals(body, serializeBody(html, config, true), config);
+		}
+	}
+
 	/** The banner in an ad iframe has neither an explicit head nor a body start tag (2026-12-20). */
 	@Test
 	void headNoscriptBannerAtEndOfDocument() throws Exception {
@@ -586,8 +612,7 @@ class TagBalancerTest {
 					+ " | [class=boxed] <p><img src=\"x.png\" alt=\"\"></p><p class=\"t\">TEXT</p>",
 			"<head><noscript><p><img src=x.png alt=\"\"></p> <style>.boxed .t{color:red}</style>"
 					+ "<link href=a.css></head><body class=boxed><p class=t>TEXT</p>"
-					+ " | [class=boxed] <p><img src=\"x.png\" alt=\"\"></p> <style>.boxed .t{color:red}</style>"
-					+ "<link href=\"a.css\"><p class=\"t\">TEXT</p>",
+					+ " | [class=boxed] <p><img src=\"x.png\" alt=\"\"></p> <p class=\"t\">TEXT</p>",
 			"<head><style>.boxed .t{color:red}</style></head><body class=boxed><p class=t>TEXT</p>"
 					+ " | [class=boxed] <p class=\"t\">TEXT</p>",
 			"<head><p></p><script src=\"x\"/><img></head><body class=k>y | [class=k] <p></p><script src=\"x\"></script><img>y",
@@ -611,8 +636,8 @@ class TagBalancerTest {
 	}
 
 	@Test
-	void styleTextDoesNotCountAsBodyText() throws Exception {
-		final String prefix = "<img><style>" + new String(new char[1024]).replace('\0', 'x') + "</style>";
+	void scriptTextDoesNotCountAsBodyText() throws Exception {
+		final String prefix = "<img><script>" + "x".repeat(1024) + "</script>";
 		this.assertBody("<head>" + prefix + "</head><body class=k>y", "[class=k] " + prefix + "y");
 	}
 
