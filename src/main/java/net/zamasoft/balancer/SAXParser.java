@@ -60,7 +60,18 @@ public class SAXParser extends AbstractSAXParser {
 				component.reset(this);
 			}
 
-			XMLDocumentSource source = this.getDocumentScanner();
+			final BalancerScanner scanner = (BalancerScanner) this.getDocumentScanner();
+			XMLDocumentSource source = scanner;
+			final XMLDocumentFilter[] filters = (XMLDocumentFilter[]) this.getProperty(FILTERS);
+			// An unbalanced fragment must not pop namespace bindings of the outer document (2026-12-27).
+			int first = 0;
+			if (filters != null && filters.length > 0 && filters[0] instanceof TemplateFilter templates) {
+				scanner.setForeignContent(templates::inForeignContent);
+				scanner.setDocumentHandler(templates);
+				templates.setDocumentSource(scanner);
+				source = templates;
+				first++;
+			}
 			if (this.getFeature(NAMESPACES)) {
 				NamespaceBinder namespaceBinder = this.getNamespaceBinder();
 				source.setDocumentHandler(namespaceBinder);
@@ -68,11 +79,14 @@ public class SAXParser extends AbstractSAXParser {
 				source = namespaceBinder;
 			}
 
-			XMLDocumentFilter[] filters = (XMLDocumentFilter[]) this.getProperty(FILTERS);
 			if (filters != null) {
-				for (XMLDocumentFilter filter : filters) {
+				for (int i = first; i < filters.length; ++i) {
+					final XMLDocumentFilter filter = filters[i];
 					if (filter instanceof TagBalancer balancer) {
-						balancer.setSvgListener(((BalancerScanner) this.getDocumentScanner())::setSvgOpen);
+						if (first == 0) {
+							scanner.setForeignContent(balancer::inForeignContent);
+						}
+						balancer.setSvgListener(scanner::setSvgOpen);
 						balancer.setSelfClosingListener(this::honorSelfClosing);
 					}
 					source.setDocumentHandler(filter);

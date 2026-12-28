@@ -50,6 +50,36 @@ class Info {
 	 */
 	boolean dropsLineFeed;
 
+	enum Content { HTML, SVG, MATH }
+
+	Content content = Content.HTML;
+
+	// An integration point admits HTML only in its own namespace (2026-12-27).
+	void setContent(final Content parent) {
+		final String name = this.qname.getLocalpart();
+		this.content = parent;
+		if (parent == Content.HTML) {
+			if ("svg".equalsIgnoreCase(name)) {
+				this.content = Content.SVG;
+			} else if ("math".equalsIgnoreCase(name)) {
+				this.content = Content.MATH;
+			}
+		} else if (name != null) {
+			final String local = name.toLowerCase(java.util.Locale.ROOT);
+			if (parent == Content.SVG ? SVG_HTML.contains(local) : MATH_HTML.contains(local)) {
+				this.content = Content.HTML;
+			} else if (parent == Content.MATH && "annotation-xml".equals(local) && this.atts != null) {
+				final String encoding = this.atts.getValue("encoding");
+				if ("text/html".equalsIgnoreCase(encoding) || "application/xhtml+xml".equalsIgnoreCase(encoding)) {
+					this.content = Content.HTML;
+				}
+			}
+		}
+	}
+
+	private static final java.util.Set<String> SVG_HTML = java.util.Set.of("foreignobject", "desc", "title");
+	private static final java.util.Set<String> MATH_HTML = java.util.Set.of("mi", "mo", "mn", "ms", "mtext");
+
 	//
 	// Constructors
 	//
@@ -136,6 +166,7 @@ class InfoStack {
 			System.arraycopy(data, 0, newarray, 0, top);
 			data = newarray;
 		}
+		info.setContent(top == 0 ? Info.Content.HTML : peek().content);
 		data[top++] = info;
 		if (isSvg(info)) {
 			if (firstSvg < 0) {

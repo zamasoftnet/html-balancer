@@ -2,6 +2,7 @@ package org.htmlunit.cyberneko;
 
 import java.io.IOException;
 import java.util.BitSet;
+import java.util.function.BooleanSupplier;
 
 import org.htmlunit.cyberneko.HTMLElements.Element;
 import org.htmlunit.cyberneko.HTMLTagBalancer.Info;
@@ -22,6 +23,11 @@ public final class BalancerScanner extends HTMLScanner {
 	private static final QName SVG_NAME = new QName(null, "svg", "svg", null);
 
 	private boolean svgOpen;
+	private BooleanSupplier foreignContent = () -> false;
+
+	public void setForeignContent(final BooleanSupplier foreignContent) {
+		this.foreignContent = foreignContent;
+	}
 
 	/**
 	 * For each start tag, by its number in the document: whether the scanner was told, when it reported the tag, to
@@ -32,6 +38,22 @@ public final class BalancerScanner extends HTMLScanner {
 	public BalancerScanner(final HTMLConfiguration configuration) {
 		super(configuration);
 		this.fContentScanner = new ContentScanner() {
+			// In HTML the bogus comment ends at the first '>'; in SVG and MathML it is data up to ']]>' (2026-12-27).
+			@Override
+			protected int scanCDATA() throws IOException {
+				final boolean sections = fCDATASections_;
+				final boolean early = fCDATAEarlyClosing_;
+				final boolean foreign = foreignContent.getAsBoolean();
+				fCDATASections_ = sections && foreign;
+				fCDATAEarlyClosing_ = !foreign;
+				try {
+					return super.scanCDATA();
+				} finally {
+					fCDATASections_ = sections;
+					fCDATAEarlyClosing_ = early;
+				}
+			}
+
 			/**
 			 * neko 5 ignores a meta charset after text in the head, and reads the rest of the document in the default
 			 * encoding. Browsers look for it up to the first body element (HTML Standard, prescan; Chrome goes on

@@ -143,7 +143,7 @@
 		ABBR,ACRONYM,CITE,CODE,DFN,KBD,LABEL,SAMP,VAR
 	</tagset>
 	<tagset name="ignore">
-		AREA,CAPTION,COL,COLGROUP,FRAME,FRAMESET,HEAD,LEGEND,OPTGROUP,OPTION,TBODY,TD,TFOOT,TH,THEAD,TR
+		AREA,CAPTION,COL,COLGROUP,FRAME,FRAMESET,HEAD,OPTGROUP,OPTION,TBODY,TD,TFOOT,TH,THEAD,TR
 	</tagset>
 	<tagset name="ruby">
 		RB,RT,RP
@@ -160,7 +160,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="ABBR">
@@ -170,7 +169,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="ACRONYM">
@@ -180,12 +178,11 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="ADDRESS">
 		<openCloses>
-			ADDRESS,P
+			P
 		</openCloses>
 		<stopCloseBy>
 			CAPTION,$cell,BUTTON
@@ -193,18 +190,12 @@
 		<discardsOpen>
 			$ignore
 		</discardsOpen>
-		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,UNKNOWN
-		</discardsClose>
 	</tag>
 
 	<tag name="APPLET">
 		<discardsOpen>
 			$ignore
 		</discardsOpen>
-		<discardsClose>
-			ADDRESS,B,BIG,BLINK,BLOCKQUOTE,CENTER,DD,DEL,DIV,DL,DT,FIELDSET,FONT,H1,H2,H3,H4,H5,H6,I,INS
-		</discardsClose>
 	</tag>
 
 	<tag name="AREA" flags="EMPTY">
@@ -223,7 +214,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="BASE" flags="EMPTY|HEAD">
@@ -245,7 +235,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="BGSOUND" flags="EMPTY">
@@ -261,7 +250,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="BLINK">
@@ -271,12 +259,11 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="BLOCKQUOTE">
 		<openCloses>
-			ADDRESS,P
+			P
 		</openCloses>
 		<stopCloseBy>
 			CAPTION,$cell,BUTTON
@@ -285,7 +272,7 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,UNKNOWN
+			MAP,MARQUEE,SPAN,UNKNOWN
 		</discardsClose>
 	</tag>
 
@@ -314,7 +301,7 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			ABBR,ACRONYM,BDO,CITE,CODE,DD,DFN,DT,EM,KBD,MAP,MARQUEE
+			MAP,MARQUEE
 		</discardsClose>
 	</tag>
 
@@ -333,13 +320,13 @@
 	<!-- Closes an open p in button scope, as Chrome does (2026-12-20, codex review: a hidden <span/> left open in the p hid what
 	     followed) -->
 	<tag name="CENTER">
-		<openCloses>ADDRESS,P</openCloses>
+		<openCloses>P</openCloses>
 		<stopCloseBy>CAPTION,$cell,BUTTON,TABLE,TEMPLATE,OBJECT,MARQUEE,APPLET</stopCloseBy>
 		<discardsOpen>
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,UNKNOWN
+			MAP,MARQUEE,SPAN,UNKNOWN
 		</discardsClose>
 	</tag>
 
@@ -350,7 +337,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="CODE">
@@ -360,7 +346,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<!-- A col directly in a table goes into an implied colgroup, as in the HTML Standard's "in table" mode
@@ -404,9 +389,6 @@
 		<discardsOpen>
 			$ignore
 		</discardsOpen>
-		<discardsClose>
-			ABBR,ACRONYM,CITE,CODE,DD,DFN,DT,EM,KBD,SAMP,STRONG,VAR
-		</discardsClose>
 	</tag>
 
 	<tag name="DFN">
@@ -416,12 +398,11 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="DIR">
 		<openCloses>
-			ADDRESS,OL,P
+			P
 		</openCloses>
 		<stopCloseBy>
 			CAPTION,$cell,BUTTON
@@ -430,13 +411,13 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,LI,OL,UNKNOWN
+			MAP,MARQUEE,SPAN,LI,UNKNOWN
 		</discardsClose>
 	</tag>
 
 	<tag name="DIV">
 		<openCloses>
-			ADDRESS,P
+			P
 		</openCloses>
 		<stopCloseBy>
 			CAPTION,$cell,BUTTON
@@ -445,7 +426,7 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,UNKNOWN
+			MAP,MARQUEE,SPAN,UNKNOWN
 		</discardsClose>
 	</tag>
 
@@ -456,94 +437,90 @@
 		<openCloses>P</openCloses>
 		<stopCloseBy>CAPTION,$cell,BUTTON</stopCloseBy>
 		<discardsOpen>$ignore</discardsOpen>
-		<discardsClose>$dl,MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
+		<discardsClose>MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
 	</tag>
 	<tag name="ASIDE">
 		<openCloses>P</openCloses>
 		<stopCloseBy>CAPTION,$cell,BUTTON</stopCloseBy>
 		<discardsOpen>$ignore</discardsOpen>
-		<discardsClose>$dl,MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
+		<discardsClose>MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
 	</tag>
 	<tag name="DETAILS">
 		<openCloses>P</openCloses>
 		<stopCloseBy>CAPTION,$cell,BUTTON</stopCloseBy>
 		<discardsOpen>$ignore</discardsOpen>
-		<discardsClose>$dl,MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
+		<discardsClose>MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
 	</tag>
 	<tag name="DIALOG">
 		<openCloses>P</openCloses>
 		<stopCloseBy>CAPTION,$cell,BUTTON</stopCloseBy>
 		<discardsOpen>$ignore</discardsOpen>
-		<discardsClose>$dl,MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
+		<discardsClose>MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
 	</tag>
 	<tag name="FIGCAPTION">
 		<openCloses>P</openCloses>
 		<stopCloseBy>CAPTION,$cell,BUTTON</stopCloseBy>
 		<discardsOpen>$ignore</discardsOpen>
-		<discardsClose>$dl,MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
+		<discardsClose>MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
 	</tag>
 	<tag name="FIGURE">
 		<openCloses>P</openCloses>
 		<stopCloseBy>CAPTION,$cell,BUTTON</stopCloseBy>
 		<discardsOpen>$ignore</discardsOpen>
-		<discardsClose>$dl,MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
+		<discardsClose>MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
 	</tag>
 	<tag name="FOOTER">
 		<openCloses>P</openCloses>
 		<stopCloseBy>CAPTION,$cell,BUTTON</stopCloseBy>
 		<discardsOpen>$ignore</discardsOpen>
-		<discardsClose>$dl,MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
+		<discardsClose>MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
 	</tag>
 	<tag name="HEADER">
 		<openCloses>P</openCloses>
 		<stopCloseBy>CAPTION,$cell,BUTTON</stopCloseBy>
 		<discardsOpen>$ignore</discardsOpen>
-		<discardsClose>$dl,MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
+		<discardsClose>MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
 	</tag>
 	<tag name="MAIN">
 		<openCloses>P</openCloses>
 		<stopCloseBy>CAPTION,$cell,BUTTON</stopCloseBy>
 		<discardsOpen>$ignore</discardsOpen>
-		<discardsClose>$dl,MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
+		<discardsClose>MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
 	</tag>
 	<tag name="NAV">
 		<openCloses>P</openCloses>
 		<stopCloseBy>CAPTION,$cell,BUTTON</stopCloseBy>
 		<discardsOpen>$ignore</discardsOpen>
-		<discardsClose>$dl,MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
+		<discardsClose>MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
 	</tag>
 	<tag name="SECTION">
 		<openCloses>P</openCloses>
 		<stopCloseBy>CAPTION,$cell,BUTTON</stopCloseBy>
 		<discardsOpen>$ignore</discardsOpen>
-		<discardsClose>$dl,MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
+		<discardsClose>MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
 	</tag>
 	<tag name="SUMMARY">
 		<openCloses>P</openCloses>
 		<stopCloseBy>CAPTION,$cell,BUTTON</stopCloseBy>
 		<discardsOpen>$ignore</discardsOpen>
-		<discardsClose>$dl,MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
+		<discardsClose>MAP,MARQUEE,SPAN,UNKNOWN</discardsClose>
 	</tag>
 
 	<tag name="DD">
-		<alternates>DT</alternates>
 		<openCloses>
 			$dl,P
 		</openCloses>
 		<stopCloseBy>
-			CAPTION,$cell,OL,UL,DL,LISTING,BUTTON
+			CAPTION,$cell,BUTTON
 		</stopCloseBy>
 		<discardsOpen>
 			$ignore
 		</discardsOpen>
-		<discardsClose>
-			ABBR,ACRONYM,CITE,CODE,DFN,EM,KBD,SAMP,STRONG,VAR
-		</discardsClose>
 	</tag>
 
 	<tag name="DL">
 		<openCloses>
-			ADDRESS,P
+			P
 		</openCloses>
 		<closeCloses>
 			LI,DT,DD
@@ -555,24 +532,20 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,UNKNOWN
+			MAP,MARQUEE,SPAN,UNKNOWN
 		</discardsClose>
 	</tag>
 
 	<tag name="DT">
-		<alternates>DD</alternates>
 		<openCloses>
 			$dl,P
 		</openCloses>
 		<stopCloseBy>
-			CAPTION,$cell,OL,UL,DL,LISTING,BUTTON
+			CAPTION,$cell,BUTTON
 		</stopCloseBy>
 		<discardsOpen>
 			$ignore
 		</discardsOpen>
-		<discardsClose>
-			ABBR,ACRONYM,CITE,CODE,DFN,EM,KBD,SAMP,STRONG,VAR
-		</discardsClose>
 	</tag>
 
 	<tag name="EM">
@@ -582,7 +555,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="EMBED" flags="EMPTY">
@@ -593,16 +565,16 @@
 
 	<tag name="FIELDSET">
 		<openCloses>
-			ADDRESS,P
+			P
 		</openCloses>
 		<stopCloseBy>
 			CAPTION,$cell,BUTTON
 		</stopCloseBy>
 		<discardsOpen>
-			$ignore,-LEGEND
+			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,UNKNOWN
+			MAP,MARQUEE,SPAN,UNKNOWN
 		</discardsClose>
 	</tag>
 
@@ -613,13 +585,12 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<!-- Closes an open p in button scope, as Chrome does (2026-12-20, codex review: a hidden <span/> left open in the p hid what
 	     followed) -->
 	<tag name="FORM">
-		<openCloses>ADDRESS,P</openCloses>
+		<openCloses>P</openCloses>
 		<stopCloseBy>CAPTION,$cell,BUTTON,TABLE,TEMPLATE,OBJECT,MARQUEE,APPLET</stopCloseBy>
 		<discardsOpen>
 			$ignore
@@ -645,7 +616,7 @@
 			$h,-H1
 		</alternates>
 		<openCloses>
-			$h,ADDRESS,P,DT
+			$h,P
 		</openCloses>
 		<stopCloseBy>
 			CAPTION,$cell,BUTTON
@@ -654,7 +625,7 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,UNKNOWN
+			MAP,MARQUEE,SPAN,UNKNOWN
 		</discardsClose>
 	</tag>
 
@@ -663,7 +634,7 @@
 			$h,-H2
 		</alternates>
 		<openCloses>
-			$h,ADDRESS,P,DT
+			$h,P
 		</openCloses>
 		<stopCloseBy>
 			CAPTION,$cell,BUTTON
@@ -672,7 +643,7 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,UNKNOWN
+			MAP,MARQUEE,SPAN,UNKNOWN
 		</discardsClose>
 	</tag>
 
@@ -681,7 +652,7 @@
 			$h,-H3
 		</alternates>
 		<openCloses>
-			$h,ADDRESS,P,DT
+			$h,P
 		</openCloses>
 		<stopCloseBy>
 			CAPTION,$cell,BUTTON
@@ -690,7 +661,7 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,UNKNOWN
+			MAP,MARQUEE,SPAN,UNKNOWN
 		</discardsClose>
 	</tag>
 
@@ -699,7 +670,7 @@
 			$h,-H4
 		</alternates>
 		<openCloses>
-			$h,ADDRESS,P,DT
+			$h,P
 		</openCloses>
 		<stopCloseBy>
 			CAPTION,$cell,BUTTON
@@ -708,7 +679,7 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,UNKNOWN
+			MAP,MARQUEE,SPAN,UNKNOWN
 		</discardsClose>
 	</tag>
 
@@ -717,7 +688,7 @@
 			$h,-H5
 		</alternates>
 		<openCloses>
-			$h,ADDRESS,P,DT
+			$h,P
 		</openCloses>
 		<stopCloseBy>
 			CAPTION,$cell,BUTTON
@@ -726,7 +697,7 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,UNKNOWN
+			MAP,MARQUEE,SPAN,UNKNOWN
 		</discardsClose>
 	</tag>
 
@@ -735,7 +706,7 @@
 			$h,-H6
 		</alternates>
 		<openCloses>
-			$h,ADDRESS,P,DT
+			$h,P
 		</openCloses>
 		<stopCloseBy>
 			CAPTION,$cell,BUTTON
@@ -744,7 +715,7 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,UNKNOWN
+			MAP,MARQUEE,SPAN,UNKNOWN
 		</discardsClose>
 	</tag>
 
@@ -757,7 +728,7 @@
 
 	<tag name="HR" flags="EMPTY">
 		<openCloses>
-			ADDRESS,P
+			P
 		</openCloses>
 		<stopCloseBy>
 			CAPTION,$cell,BUTTON
@@ -777,7 +748,6 @@
 	</tag>
 
 	<tag name="I">
-		<discardsClose>$dl</discardsClose>
 		<discardsOpen>
 			$ignore
 		</discardsOpen>
@@ -805,9 +775,6 @@
 	</tag>
 
 	<tag name="INS">
-		<discardsClose>
-			ABBR,ACRONYM,CITE,CODE,DD,DFN,DT,EM,KBD,SAMP,STRONG,VAR
-		</discardsClose>
 		<discardsOpen>
 			$ignore
 		</discardsOpen>
@@ -815,7 +782,7 @@
 
 	<tag name="ISINDEX" flags="EMPTY">
 		<openCloses>
-			ADDRESS,P
+			P
 		</openCloses>
 		<stopCloseBy>
 			CAPTION,$cell,BUTTON
@@ -832,7 +799,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="KEYGEN">
@@ -848,7 +814,7 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			ABBR,ACRONYM,BDO,CITE,CODE,DD,DFN,DT,EM,KBD,MAP,MARQUEE
+			MAP,MARQUEE
 		</discardsClose>
 	</tag>
 
@@ -859,28 +825,21 @@
 	</tag>
 
 	<tag name="LEGEND">
-		<digsFor>
-			FIELDSET
-		</digsFor>
 		<discardsOpen>
 			$ignore
 		</discardsOpen>
 	</tag>
 
 	<tag name="LI">
-		<openSplits>
-			A,BDO,BIG,B,EM,I,Q,S,SMALL,STRIKE,STRONG,SUB,SUP,TT,U
-		</openSplits>
 		<openCloses>
-			LI,ABBR,ACRONYM,ADDRESS,CITE,CODE,DFN,KBD,P,SAMP,VAR
+			LI,P
 		</openCloses>
 		<stopCloseBy>
-			CAPTION,$cell,OL,UL,DL,LISTING,BUTTON
+			CAPTION,$cell,OL,UL,BUTTON
 		</stopCloseBy>
 		<discardsOpen>
 			$ignore
 		</discardsOpen>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="LINK" flags="EMPTY|HEAD">
@@ -891,7 +850,7 @@
 
 	<tag name="LISTING">
 		<openCloses>
-			ADDRESS,P
+			P
 		</openCloses>
 		<closeCloses>
 			LI,DT,DD
@@ -903,16 +862,14 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,UNKNOWN
+			MAP,MARQUEE,SPAN,UNKNOWN
 		</discardsClose>
 	</tag>
 
 	<tag name="MAP">
-		<openCloses>MAP</openCloses>
 		<discardsOpen>
 			$ignore,-AREA
 		</discardsOpen>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="MARQUEE">
@@ -922,12 +879,11 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="MENU">
 		<openCloses>
-			ADDRESS,P
+			P
 		</openCloses>
 		<stopCloseBy>
 			CAPTION,$cell,BUTTON
@@ -936,7 +892,7 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,LI,UNKNOWN
+			MAP,MARQUEE,SPAN,LI,UNKNOWN
 		</discardsClose>
 	</tag>
 
@@ -947,9 +903,6 @@
 	</tag>
 
 	<tag name="MULTICOL">
-		<openCloses>
-			MULTICOL,ADDRESS,P
-		</openCloses>
 		<stopCloseBy>
 			CAPTION,$cell,BUTTON
 		</stopCloseBy>
@@ -957,7 +910,7 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,UNKNOWN
+			MAP,MARQUEE,SPAN,UNKNOWN
 		</discardsClose>
 	</tag>
 
@@ -975,7 +928,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="NOEMBED">
@@ -1002,8 +954,9 @@
 		</discardsOpen>
 	</tag>
 
-	<tag name="OBJECT" flags="HEAD">
-		<discardsClose>$dl</discardsClose>
+	<!-- Not in the head (HTML 4 allowed it there): the HTML Standard opens the body for it. An object that comes first in
+	     a document without a body tag was not shown (2026-12-27). -->
+	<tag name="OBJECT">
 		<closeCloses>
 			A,B,BDO,BIG,BLINK,DEL,EM,FONT,I,INS,Q,S,SMALL,STRIKE,STRONG,SUB,SUP,TT,U
 		</closeCloses>
@@ -1014,7 +967,7 @@
 
 	<tag name="OL">
 		<openCloses>
-			ADDRESS,P
+			P
 		</openCloses>
 		<closeCloses>
 			LI,DT,DD
@@ -1026,7 +979,7 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,LI,UNKNOWN
+			MAP,MARQUEE,SPAN,LI,UNKNOWN
 		</discardsClose>
 	</tag>
 
@@ -1064,20 +1017,11 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,LI,UNKNOWN
+			UNKNOWN
 		</discardsClose>
 	</tag>
 
 	<tag name="PARAM" flags="EMPTY">
-		<openSplits>
-			BDO,BIG,BLINK,B,DEL,EM,FONT,INS,I
-		</openSplits>
-		<openCloses>
-			ADDRESS,BLOCKQUOTE,BUTTON,CENTER,DD,DIR,DIV,DL,DT,FIELDSET,$h,MAP,UNKNOWN
-		</openCloses>
-		<stopCloseBy>
-			CAPTION,APPLET,OBJECT,EMBED,$cell
-		</stopCloseBy>
 		<discardsOpen>
 			$ignore
 		</discardsOpen>
@@ -1091,7 +1035,7 @@
 
 	<tag name="PRE">
 		<openCloses>
-			ADDRESS,P
+			P
 		</openCloses>
 		<stopCloseBy>
 			CAPTION,$cell,BUTTON
@@ -1100,7 +1044,7 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,UNKNOWN
+			MAP,MARQUEE,SPAN,UNKNOWN
 		</discardsClose>
 	</tag>
 
@@ -1111,7 +1055,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="RB">
@@ -1175,7 +1118,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="SAMP">
@@ -1185,7 +1127,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="SCRIPT" flags="HEAD">
@@ -1209,7 +1150,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="SOUND">
@@ -1231,7 +1171,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="STRIKE">
@@ -1241,7 +1180,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="STRONG">
@@ -1251,7 +1189,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="STYLE" flags="HEAD">
@@ -1267,7 +1204,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="SUP">
@@ -1277,12 +1213,11 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="TABLE">
 		<openCloses>
-			ADDRESS,TABLE
+			TABLE
 		</openCloses>
 		<stopCloseBy>
 			CAPTION,$cell
@@ -1435,7 +1370,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="U">
@@ -1445,12 +1379,11 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="UL">
 		<openCloses>
-			ADDRESS,P
+			P
 		</openCloses>
 		<closeCloses>
 			LI,DT,DD
@@ -1462,7 +1395,7 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,MAP,MARQUEE,SPAN,LI,UNKNOWN
+			MAP,MARQUEE,SPAN,LI,UNKNOWN
 		</discardsClose>
 	</tag>
 
@@ -1473,7 +1406,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<tag name="WBR" flags="EMPTY">
@@ -1522,7 +1454,6 @@
 		<stopCloseBy>
 			CAPTION,$cell
 		</stopCloseBy>
-		<discardsClose>$dl</discardsClose>
 	</tag>
 
 	<!-- Like an unknown element, but its options are kept (they used to be dropped, 2026-10-09). -->
@@ -1531,7 +1462,7 @@
 			$ignore,-OPTION
 		</discardsOpen>
 		<discardsClose>
-			$dl,UNKNOWN
+			UNKNOWN
 		</discardsClose>
 	</tag>
 
@@ -1540,7 +1471,7 @@
 			$ignore
 		</discardsOpen>
 		<discardsClose>
-			$dl,UNKNOWN
+			UNKNOWN
 		</discardsClose>
 	</tag>
 </tags>

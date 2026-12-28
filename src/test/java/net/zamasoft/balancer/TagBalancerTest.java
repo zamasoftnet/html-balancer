@@ -276,11 +276,89 @@ class TagBalancerTest {
 			<img src="a"/ width="30">t | <img src="a" width="30">t
 			# The first of two attributes with one name counts
 			<p id=a id=b>t</p> | <p id="a">t</p>
+			# An address, a dt and the inline elements hold the blocks and list items that start in them (2026-12-26, COPPER
+			# 4's rounds 131 to 140: the legacy rules closed or split them, so "address div", "dt h3" and "a li" matched
+			# nothing)
+			<footer><address><div>a</div><ul><li>b</li></ul></address></footer>c | <footer><address><div>a</div><ul><li>b</li></ul></address></footer>c
+			<dl><dt><h3>a</h3>b</dt><dd>c</dd></dl> | <dl><dt><h3>a</h3>b</dt><dd>c</dd></dl>
+			<ul><a href="1"><li>a</li></a><a href="2"><li>b</li></a></ul>c | <ul><a href="1"><li>a</li></a><a href="2"><li>b</li></a></ul>c
+			<b>a<li>b</li>c</b>d | <b>a<li>b</li>c</b>d
+			<abbr>a<li>b</li></abbr>c | <abbr>a<li>b</li></abbr>c
+			<li>a<section>b<li>c</li>d</section>e</li>f | <li>a<section>b<li>c</li>d</section>e</li>f
+			<dl><dt>a<dd>b<div>c<dt>d</dl>e | <dl><dt>a</dt><dd>b<div>c</div></dd><dt>d</dt></dl>e
+			<h2>a<span>b<h3>c</h3></span></h2>d | <h2>a<span>b<h3>c</h3></span></h2>d
+			<h2>a<h3>b</h3>c | <h2>a</h2><h3>b</h3>c
+			# A legend, a map in a map and an area stand anywhere
+			<form><legend>a</legend>b</form> | <form><legend>a</legend>b</form>
+			<div style="x"><legend>a<div>b</div></legend>c</div> | <div style="x"><legend>a<div>b</div></legend>c</div>
+			<fieldset><div><legend>a</legend>b</div></fieldset> | <fieldset><div><legend>a</legend>b</div></fieldset>
+			<map>a<map>b</map>c</map>d | <map>a<map>b</map>c</map>d
+			# Formatting elements a start tag closes on its way come back
+			<p><b>a<div>b</div>c | <p><b>a</b></p><div><b>b</b></div><b>c</b>
+			<p><font color="red">a<p>b | <p><font color="red">a</font></p><p><font color="red">b</font></p>
+			<li><i>a<li>b | <li><i>a</i></li><li><i>b</i></li>
+			<p>a<b>b<hr>c</b>d | <p>a<b>b</b></p><hr><b>c</b>d
+			<button><b>a<button>c</button>d | <button><b>a</b></button><b><button>c</button>d</b>
+			# ... three of the same at most (the "Noah's Ark clause")
+			<p><b>1<p><b>2<p><b>3<p><b>4<p><b>5<p>6 | <p><b>1</b></p><p><b><b>2</b></b></p><p><b><b><b>3</b></b></b></p><p><b><b><b><b>4</b></b></b></b></p><p><b><b><b><b>5</b></b></b></b></p><p><b><b><b>6</b></b></b></p>
+			<p><font size="1">1<p><font size="2">2<p><font size="1">3<p>4 | <p><font size="1">1</font></p><p><font size="1"><font size="2">2</font></font></p><p><font size="1"><font size="2"><font size="1">3</font></font></font></p><p><font size="1"><font size="2"><font size="1">4</font></font></font></p>
+			# ... in a list item, not round it: an a left open (ncert.nic.in)
+			<ul><li><a href="1">a</li><li><a href="2">b</a></li></ul> | <ul><li><a href="1">a</a></li><li><a href="2">b</a></li></ul>
+			<dl><dt><b>a</dt><dd>c</dd></dl> | <dl><dt><b>a</b></dt><dd><b>c</b></dd></dl>
+			# The end tags of list and definition items go through what is open in them
+			<dl><dd><div>a</dd>b</dl> | <dl><dd><div>a</div></dd>b</dl>
+			<ul><li><section>a</li>b</ul> | <ul><li><section>a</section></li>b</ul>
+			<dl><dd>a<ul>b</dd>c</dl>d | <dl><dd>a<ul>b</ul></dd>c</dl>d
+			<ul><li>a<ul>b</li>c</ul>d</ul>e | <ul><li>a<ul>bc</ul>d</li></ul>e
+			<dl><dt>a</dd>b</dl>c | <dl><dt>ab</dt></dl>c
+			<div><address>a</div>b | <div><address>a</address></div>b
+			# A p ends in button scope, and a template does not end it
+			<p>a<button>b</p>c</button>d | <p>a<button>b<p></p>c</button>d</p>
+			<p>a<span>b<template>c</template>d</span>e</p>f | <p>a<span>b<template>c</template>d</span>e</p>f
+			<p>a<hgroup>b</hgroup>c | <p>a</p><hgroup>b</hgroup>c
+			<p>a<search>b</search>c | <p>a</p><search>b</search>c
+			# HTML ends an svg or a math left open (the rest of the page was taken for a part of the picture)
+			<svg><g><path></path><text>a<div>b<p>c</div>d | <svg><g><path></path><text>a</text></g></svg><div>b<p>c</p></div>d
+			<math><mi>a</mi><p>b | <math><mi>a</mi></math><p>b</p>
+			<svg><desc><div>a</div></desc><text>b</text></svg>c | <svg><desc><div>a</div></desc><text>b</text></svg>c
+			<svg><title>a<b>b</b></title><a>c</a></svg>d | <svg><title>a<b>b</b></title><a>c</a></svg>d
+			<table><tr><td><svg><g><b>a</b><td>b</table>c | <table><tbody><tr><td><svg><g></g></svg><b>a</b></td><td>b</td></tr></tbody></table>c
 			""")
 	void sameTreeAsChrome(final String html, final String chrome) throws Exception {
 		assertEquals(chrome, body("<!DOCTYPE html>", html, "legacy.xml"), "legacy.xml");
 		assertEquals(chrome, body("<!DOCTYPE html>", html, "html4.xml"), "html4.xml");
 		assertEquals(chrome, body("<!DOCTYPE html>", html, "legacy.xml>html4.xml"), "legacy.xml, html4.xml from body");
+	}
+
+	/**
+	 * Every element that is closed properly keeps what it holds, two levels deep, but for the pairs the HTML Standard
+	 * closes (2026-12-26: comparing all of them with Chrome found address, dt, legend and thirteen inline elements that did
+	 * not).
+	 */
+	@Test
+	void properlyClosedElementsNest() throws Exception {
+		final java.util.Set<String> headings = java.util.Set.of("h1", "h2", "h6");
+		final java.util.Set<String> inP = java.util.Set.of("a", "abbr", "b", "bdi", "button", "cite", "code", "data", "del",
+				"dfn", "em", "font", "i", "ins", "kbd", "label", "legend", "map", "mark", "noscript", "object", "output", "q",
+				"ruby", "s", "samp", "small", "span", "strike", "strong", "sub", "sup", "template", "time", "tt", "u", "var",
+				"video", "x-y");
+		final java.util.List<String> names = new java.util.ArrayList<String>(inP);
+		names.addAll(java.util.List.of("address", "article", "aside", "blockquote", "center", "dd", "details", "dialog",
+				"div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h6", "header", "hgroup",
+				"li", "main", "menu", "nav", "ol", "p", "pre", "search", "section", "summary", "ul"));
+		for (final String outer : names) {
+			for (final String inner : names) {
+				if (outer.equals(inner) && java.util.Set.of("a", "button", "form", "li").contains(outer)
+						|| headings.contains(outer) && headings.contains(inner)
+						|| (outer.equals("dd") || outer.equals("dt")) && (inner.equals("dd") || inner.equals("dt"))
+						|| outer.equals("p") && !inP.contains(inner)) {
+					continue;
+				}
+				final String html = "<" + outer + ">a<" + inner + ">b</" + inner + ">c</" + outer + ">d";
+				assertEquals(html, body("<!DOCTYPE html>", html, "legacy.xml"), "legacy.xml");
+				assertEquals(html, body("<!DOCTYPE html>", html, "legacy.xml>html4.xml"), "html4.xml from body");
+			}
+		}
 	}
 
 	/**
@@ -346,6 +424,9 @@ class TagBalancerTest {
 			<p><b class=k>X</p></template>Y | <p><b class="k">X</b></p><b class="k">Y</b>
 			<p><b class=k>X</p><template><i>T</template>Y | <p><b class="k">X</b></p><template><i>T</i></template><b class="k">Y</b>
 			<template><div><p><b style="display:none">X</p><template></div></template></template>Y | <template><div><p><b style="display:none">X</b></p><template></template></div></template>Y
+			<p><b hidden>X<table><td>V</table>Y | <p><b hidden="">X</b></p><table><tbody><tr><td>V</td></tr></tbody></table><b hidden="">Y</b>
+			<p><b class=k>X<table><td>V</table></b>Y | <p><b class="k">X</b></p><table><tbody><tr><td>V</td></tr></tbody></table>Y
+			<p><b class=k>X</p><table><td><table><td><p><i>V</table></table>Y | <p><b class="k">X</b></p><table><tbody><tr><td><table><tbody><tr><td><p><i>V</i></p></td></tr></tbody></table></td></tr></tbody></table><b class="k">Y</b>
 			""")
 	void formattingEndClosesTheRestForGood(final String html, final String chrome) throws Exception {
 		assertEquals(chrome, body("<!DOCTYPE html>", html, "legacy.xml"), "legacy.xml");
@@ -429,7 +510,7 @@ class TagBalancerTest {
 			AUTHOR_BOX + " | " + AUTHOR_BOX,
 			"<a href=x><div><a href=y>Y</a></div>Z</a> | <a href=\"x\"><div><a href=\"y\">Y</a></div>Z</a>",
 			"<p><a href=x>1<a href=y>2</a></p> | <p><a href=\"x\">1</a><a href=\"y\">2</a></p>",
-			"<a href=x><b>1<a href=y>2</a></b></a> | <a href=\"x\"><b>1</b></a><a href=\"y\">2</a>",
+			"<a href=x><b>1<a href=y>2</a></b></a> | <a href=\"x\"><b>1</b></a><b><a href=\"y\">2</a></b>",
 			"<table><tr><td><a href=x><div><a href=y>Y</a></div>Z</a></td></tr></table>"
 					+ " | <table><tbody><tr><td><a href=\"x\"><div><a href=\"y\">Y</a></div>Z</a></td></tr></tbody></table>",
 			"<ul><li><a href=x><div><a href=y>Y</a></div>Z</a></li></ul>"

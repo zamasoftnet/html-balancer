@@ -146,6 +146,9 @@ public class ElementProps {
 
 		public boolean contains(int set, short code) {
 			short[] tags = this.tags[set];
+			if (tags == null) {
+				return false;
+			}
 			for (int i = 0; i < tags.length; ++i) {
 				if (tags[i] == code) {
 					return true;

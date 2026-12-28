@@ -1,7 +1,9 @@
 package net.zamasoft.balancer;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import net.zamasoft.balancer.ElementProps.ElementProp;
 
@@ -155,28 +157,29 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	private List<Info> pendingFormatting;
 
 	/**
-	 * The {@link #pendingFormatting} of each open template, which is a marker: what waits before it waits until after it,
-	 * and what a template leaves waiting inside it is dropped at its end (codex review, 2026-12-20: dropping both hid
-	 * nothing, but showed the text after a template that Chrome puts back in a hidden b).
+	 * The {@link #pendingFormatting} of each open template and table: what waits before one waits until after it, and
+	 * what it leaves waiting inside is dropped at its end (codex review, 2026-12-20: dropping both hid nothing, but showed
+	 * the text after a template that Chrome puts back in a hidden b; 2026-12-27: the {@code <b hidden>} that a table's start
+	 * closes with its paragraph came back round the table and hid it).
 	 */
-	private final List<TemplateMark> templateFormatting = new ArrayList<TemplateMark>();
+	private final List<FormattingMark> formattingMarks = new ArrayList<FormattingMark>();
 
-	/** The {@link #pendingFormatting} a template set aside, with the template's index in the stack. */
-	private static final class TemplateMark {
-		final int index;
-		final List<Info> pending;
-
-		TemplateMark(final int index, final List<Info> pending) {
-			this.index = index;
-			this.pending = pending;
-		}
+	/** The {@link #pendingFormatting} a template or a table set aside, with its index in the stack. */
+	private record FormattingMark(int index, List<Info> pending) {
 	}
 
-	/** The block starts that leave {@link #pendingFormatting} for their content (the HTML Standard does not reconstruct for them). */
+	private static boolean setsFormattingAside(final short code) {
+		return code == HTMLElements.TEMPLATE || code == HTMLElements.TABLE;
+	}
+
+	/**
+	 * The starts that leave {@link #pendingFormatting} for what comes after them (the HTML Standard does not reconstruct for
+	 * them).
+	 */
 	private static final java.util.Set<String> DEFERRING_BLOCKS = java.util.Set.of("address", "article", "aside",
-			"blockquote", "center", "details", "dialog", "div", "dl", "fieldset", "figcaption", "figure", "footer",
-			"h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "main", "menu", "nav", "ol", "p", "pre",
-			"search", "section", "summary", "ul");
+			"blockquote", "center", "dd", "details", "dialog", "div", "dl", "dt", "fieldset", "figcaption",
+			"figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "li", "listing", "main",
+			"menu", "nav", "ol", "p", "pre", "search", "section", "summary", "table", "template", "ul");
 
 	/** True if the document type declaration has been seen. */
 	protected boolean fSeenDoctype;
@@ -228,6 +231,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		boolean paused;
 		int noscriptDepth;
 		int svgDepth;
+		int mathDepth;
 		int templateDepth;
 		/** A style or title that went to the head is open: its text and its end tag go there too (2026-12-25). */
 		boolean inHeadMetadata;
@@ -323,6 +327,9 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			if (prop.code == HTMLElements.TEMPLATE) {
 				++this.pendingBody.templateDepth;
 			}
+			if (!selfClosing && "math".equalsIgnoreCase(element.getLocalpart())) {
+				++this.pendingBody.mathDepth;
+			}
 			if (svg && !selfClosing) {
 				if (++this.pendingBody.svgDepth == 1 && this.fElementStack.svgListener != null) {
 					this.fElementStack.svgListener.accept(Boolean.TRUE);
@@ -345,6 +352,9 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	private boolean holdBodyEnd(final QName element, final Augmentations augs) {
 		final PendingBody pending = this.pendingBody;
 		final short code = this.getElementProp(element).code;
+		if (pending.mathDepth > 0 && "math".equalsIgnoreCase(element.getLocalpart())) {
+			--pending.mathDepth;
+		}
 		if (pending.svgDepth > 0 && "svg".equalsIgnoreCase(element.getLocalpart())) {
 			if (--pending.svgDepth == 0 && this.fElementStack.svgListener != null) {
 				this.fElementStack.svgListener.accept(Boolean.FALSE);
@@ -364,11 +374,21 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			if (pending.svgDepth > 0 && this.fElementStack.svgListener != null) {
 				this.fElementStack.svgListener.accept(Boolean.FALSE);
 			}
-			pending.svgDepth = 0;
+			pending.svgDepth = pending.mathDepth = 0;
 			return false;
 		}
 		pending.endElement(element, augs);
 		return true;
+	}
+
+	// CDATA tests the node itself, even at a foreign node whose children are HTML (2026-12-27).
+	boolean inForeignContent() {
+		if (this.holdingBody()) {
+			return this.pendingBody.svgDepth > 0 || this.pendingBody.mathDepth > 0;
+		}
+		final InfoStack stack = this.fElementStack;
+		return stack.top > 0 && (stack.peek().content != Info.Content.HTML
+				|| stack.top > 1 && stack.data[stack.top - 2].content != Info.Content.HTML);
 	}
 
 	public TagBalancer() {
@@ -507,7 +527,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		this.fElementStack.clear();
 		this.fSeenAnything = false;
 		this.pendingFormatting = null;
-		this.templateFormatting.clear();
+		this.formattingMarks.clear();
 		this.pendingBody = null;
 		this.headEnded = false;
 		this.fSeenDoctype = false;
@@ -688,8 +708,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 					this.directStartElement(prop, element, attrs, augs);
 					return;
 				}
-				if (!prop.is(ElementProps.FLAG_HEAD) || prop.code == HTMLElements.NOSCRIPT
-						|| prop.code == HTMLElements.OBJECT) {
+				if (!prop.is(ElementProps.FLAG_HEAD) || prop.code == HTMLElements.NOSCRIPT) {
 					this.beginPendingBody(true);
 				}
 			}
@@ -701,10 +720,6 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 				this.pendingBody.inHeadMetadata = !prop.is(ElementProps.FLAG_EMPTY);
 			}
 		}
-		if (prop.code == HTMLElements.TEMPLATE) {
-			this.templateFormatting.add(new TemplateMark(this.fElementStack.top, this.pendingFormatting));
-			this.pendingFormatting = null;
-		}
 		if (this.pendingFormatting != null && dropsPendingFormatting(prop.code)) {
 			this.pendingFormatting = null;
 		}
@@ -712,10 +727,9 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			if (prop.contains(ElementProps.SET_OPEN_CLOSES)) {
 				this.pendingFormatting.removeIf(info -> prop.contains(ElementProps.SET_OPEN_CLOSES, info.prop.code));
 			}
-			final String local = element.getLocalpart() == null ? element.getRawname() : element.getLocalpart();
 			if (this.pendingFormatting.isEmpty()) {
 				this.pendingFormatting = null;
-			} else if (local == null || !DEFERRING_BLOCKS.contains(local.toLowerCase(java.util.Locale.ROOT))) {
+			} else if (!defersFormatting(element)) {
 				this.reopenPendingFormatting();
 			}
 		}
@@ -814,6 +828,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 					return;
 				}
 			}
+			this.leaveForeignContent(element, attrs);
 			this.closeRemovedForms();
 			if (prop.code == HTMLElements.FORM && this.fFormPointer != null) {
 				// "in body": a form start tag is ignored while the form element pointer is set, also when that
@@ -821,8 +836,12 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 				// form left open in an earlier copy of the page, so Chrome has no form around the fields).
 				return;
 			}
-			if (prop.code == HTMLElements.TABLE && !this.fQuirks) {
-				// Outside quirks mode a table closes an open p ("close a p element"; w3c.org/Style/Examples).
+			if (prop.contains(ElementProps.SET_OPEN_CLOSES, HTMLElements.P)
+					|| prop.code == HTMLElements.TABLE && !this.fQuirks
+					|| "search".equalsIgnoreCase(element.getRawname())
+					|| "hgroup".equalsIgnoreCase(element.getRawname())) {
+				// Outside quirks mode a table closes an open p ("close a p element"; w3c.org/Style/Examples). A search and an
+				// hgroup element have no rule of their own in legacy.xml.
 				this.closeParagraphInButtonScope();
 			}
 
@@ -857,8 +876,18 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 						// Do not close the HEAD tag until content starts
 						break;
 					}
-					if (prop.contains(ElementProps.SET_OPEN_CLOSES, info.prop.code)) {
+					if (prop.contains(ElementProps.SET_OPEN_CLOSES, info.prop.code) && info.prop.code != HTMLElements.P
+							// A heading closes another one only when it is the current node: <h2><a><h3> nests
+							&& (!isHeading(prop.code) || !isHeading(info.prop.code)
+									|| i == this.fElementStack.top - close - 1)) {
 						close = this.fElementStack.top - i;
+					}
+					// The search of an li, a dt or a dd for the one it closes ends at a special element other than address, div
+					// and p (HTML Standard, "in body"): <li><section><li> nests
+					if ((prop.code == HTMLElements.LI || prop.code == HTMLElements.DT || prop.code == HTMLElements.DD)
+							&& info.prop.code != HTMLElements.ADDRESS && info.prop.code != HTMLElements.DIV
+							&& info.prop.code != HTMLElements.P && this.isSpecial(info, i)) {
+						break;
 					}
 					// The adoption agency algorithm moves blocks out of the old a or nobr. We cannot move events
 					// already sent, so nest the new element instead of closing those blocks (2026-12-19,
@@ -877,11 +906,12 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 						break;
 					}
 				}
-				for (int i = 0; i < close; ++i) {
-					final Info info = this.fElementStack.pop();
-					this.callEndElement(info.qname, null);
-				}
+				this.closeForStart(close, prop);
 			}
+		}
+		if (this.pendingFormatting != null && !defersFormatting(element)) {
+			// What the start tag has closed on its way comes back round it
+			this.reopenPendingFormatting();
 		}
 		if (this.fElementStack.top >= 1) {
 			{
@@ -933,6 +963,10 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			final Info info = new Info(prop, element, attrs);
 			info.dropsLineFeed = prop.code == HTMLElements.TEXTAREA || prop.code == HTMLElements.PRE
 					|| prop.code == HTMLElements.LISTING;
+			if (setsFormattingAside(prop.code)) {
+				this.formattingMarks.add(new FormattingMark(this.fElementStack.top, this.pendingFormatting));
+				this.pendingFormatting = null;
+			}
 			this.fElementStack.push(info);
 			if (prop.code == HTMLElements.FORM) {
 				this.fFormPointer = info;
@@ -1174,7 +1208,73 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		this.fDocumentHandler.characters(text, augs);
 	} // characters(XMLString,Augmentations)
 
-	/** Reopens the formatting elements a block end tag closed (see {@link #pendingFormatting}). */
+	private static boolean defersFormatting(final QName element) {
+		final String local = element.getLocalpart() == null ? element.getRawname() : element.getLocalpart();
+		return local != null && DEFERRING_BLOCKS.contains(local.toLowerCase(java.util.Locale.ROOT));
+	}
+
+	/**
+	 * Closes the top elements of the stack for a start tag. The formatting elements among them, but for those the start
+	 * tag closes itself (the a before an a), wait for the next content as those an end tag closes do (2026-12-26:
+	 * {@code <p><b>a<div>b} and {@code <li><i>a<li>b} lost the b and the i).
+	 */
+	private void closeForStart(final int close, final ElementProp prop) {
+		List<Info> closed = null;
+		for (int i = 0; i < close; ++i) {
+			final Info info = this.fElementStack.pop();
+			this.callEndElement(info.qname, null);
+			if (isFormattingElement(info.prop.code) && !dropsPendingFormatting(prop.code)
+					&& !prop.contains(ElementProps.SET_OPEN_CLOSES, info.prop.code)) {
+				if (closed == null) {
+					closed = new ArrayList<Info>();
+				}
+				closed.add(info);
+			}
+		}
+		if (closed != null) {
+			this.keepFormatting(closed);
+		}
+	}
+
+	/** Lets formatting elements closed by a tag wait for the next content ({@link #pendingFormatting}), last closed first. */
+	private void keepFormatting(final List<Info> closed) {
+		// An a without href is a link target: it does not come back. Chrome reopens it at the next character,
+		// whitespace included, around the blocks after it; waiting for text put it inside them instead, where
+		// ".c-body a { color: ... }" turned the rest of the document into link color (2026-12-08, round 22's
+		// A/B, ipsj.or.jp: an unclosed <a name="1">)
+		closed.removeIf(info -> info.prop.code == HTMLElements.A && info.atts != null && info.atts.getValue("href") == null);
+		if (closed.isEmpty()) {
+			return;
+		}
+		// Those still waiting were closed inside these: they come back inside them (reopened last first)
+		if (this.pendingFormatting != null) {
+			this.pendingFormatting.addAll(closed);
+		} else {
+			this.pendingFormatting = closed;
+		}
+		// The HTML Standard keeps three of the same (the "Noah's Ark clause") and drops the outermost: a page of
+		// unclosed <b> had thousands of them one inside the other (2026-12-26)
+		if (this.pendingFormatting.size() > 3) {
+			// Inner tags are first. Count them once even when all attributes differ (2026-12-27).
+			final Map<FormattingTag, Integer> counts = new HashMap<>();
+			this.pendingFormatting.removeIf(info -> counts.merge(FormattingTag.of(info), 1, Integer::sum) > 3);
+		}
+	}
+
+	private record FormattingTag(short code, Map<String, String> attributes) {
+		static FormattingTag of(final Info info) {
+			if (info.atts == null) {
+				return new FormattingTag(info.prop.code, Map.of());
+			}
+			final Map<String, String> attributes = new HashMap<>();
+			for (int i = 0; i < info.atts.getLength(); ++i) {
+				attributes.put(info.atts.getQName(i), info.atts.getValue(i));
+			}
+			return new FormattingTag(info.prop.code, attributes);
+		}
+	}
+
+	/** Reopens the formatting elements a tag closed (see {@link #pendingFormatting}). */
 	private void reopenPendingFormatting() {
 		final List<Info> pending = this.pendingFormatting;
 		this.pendingFormatting = null;
@@ -1323,7 +1423,9 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 					// A button bounds only the p a start tag closes ("p in button scope"); an end tag goes through it,
 					// as the HTML Standard's default scope does (2026-12-14, measured round 51 of COPPER 4, echostar.com:
 					// a <button> closed by </a> stayed open, and the rest of the page went into the clipped navigation)
-					&& info.prop.code != HTMLElements.BUTTON) {
+					// </p> alone looks for its p in button scope: in a button it is a paragraph of its own (2026-12-26,
+					// doctorofcredit.com: <p><button></p> closed the button)
+					&& (info.prop.code != HTMLElements.BUTTON || prop.code == HTMLElements.P)) {
 				// Stop searching
 				break;
 			}
@@ -1402,35 +1504,19 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 			}
 			continueTags.add(info);
 		}
-		if (prop.code == HTMLElements.TEMPLATE) {
+		if (setsFormattingAside(prop.code)) {
 			// Those of templates an end tag closed on the way are dropped (codex's third review: an inner template a </div>
 			// closed handed its hidden b to the outer one's end)
-			while (!this.templateFormatting.isEmpty()
-					&& this.templateFormatting.get(this.templateFormatting.size() - 1).index > closedIndex) {
-				this.templateFormatting.remove(this.templateFormatting.size() - 1);
+			while (!this.formattingMarks.isEmpty() && this.formattingMarks.getLast().index > closedIndex) {
+				this.formattingMarks.removeLast();
 			}
-			if (!this.templateFormatting.isEmpty()
-					&& this.templateFormatting.get(this.templateFormatting.size() - 1).index == closedIndex) {
-				this.pendingFormatting = this.templateFormatting.remove(this.templateFormatting.size() - 1).pending;
+			if (!this.formattingMarks.isEmpty() && this.formattingMarks.getLast().index == closedIndex) {
+				this.pendingFormatting = this.formattingMarks.removeLast().pending;
 			}
 		}
 		if (continueTags != null) {
 			if (!formattingEnd) {
-				// An a without href is a link target: it does not come back. Chrome reopens it at the next character,
-				// whitespace included, around the blocks after it; waiting for text put it inside them instead, where
-				// ".c-body a { color: ... }" turned the rest of the document into link color (2026-12-08, round 22's
-				// A/B, ipsj.or.jp: an unclosed <a name="1">)
-				continueTags.removeIf(info -> info.prop.code == HTMLElements.A && info.atts != null
-						&& info.atts.getValue("href") == null);
-				if (continueTags.isEmpty()) {
-					return;
-				}
-				// Those still waiting were closed inside these: they come back inside them (reopened last first)
-				if (this.pendingFormatting != null) {
-					this.pendingFormatting.addAll(continueTags);
-				} else {
-					this.pendingFormatting = continueTags;
-				}
+				this.keepFormatting(continueTags);
 				return;
 			}
 			for (int i = continueTags.size() - 1; i >= 0; --i) {
@@ -1635,6 +1721,41 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		return local == null ? null : local.toLowerCase(java.util.Locale.ROOT);
 	}
 
+	/** The HTML start tags that end a math or an svg left open (HTML Standard §13.2.6.5; a font only with one of its attributes). */
+	private static final java.util.Set<String> LEAVES_FOREIGN = java.util.Set.of("b", "big", "blockquote", "body", "br",
+			"center", "code", "dd", "div", "dl", "dt", "em", "embed", "h1", "h2", "h3", "h4", "h5", "h6", "head", "hr", "i",
+			"img", "li", "listing", "menu", "meta", "nobr", "ol", "p", "pre", "ruby", "s", "small", "span", "strong",
+			"strike", "sub", "sup", "table", "tt", "u", "ul", "var");
+
+	private void leaveForeignContent(final QName element, final XMLAttributes attrs) {
+		if (this.fElementStack.peek().content == Info.Content.HTML) {
+			return;
+		}
+		final String local = element.getLocalpart() == null ? element.getRawname() : element.getLocalpart();
+		if (local == null || !LEAVES_FOREIGN.contains(local.toLowerCase(java.util.Locale.ROOT))
+				&& !("font".equalsIgnoreCase(local) && htmlFont(attrs))) {
+			return;
+		}
+		// Stopping at a nested svg still traps the following HTML in the picture (2026-12-27).
+		while (this.fElementStack.top > 0 && this.fElementStack.peek().content != Info.Content.HTML) {
+			this.callEndElement(this.fElementStack.pop().qname, null);
+		}
+	}
+
+	private static boolean htmlFont(final XMLAttributes attrs) {
+		for (int i = 0; attrs != null && i < attrs.getLength(); ++i) {
+			final String name = attrs.getQName(i);
+			if ("color".equalsIgnoreCase(name) || "face".equalsIgnoreCase(name) || "size".equalsIgnoreCase(name)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean isHeading(final short code) {
+		return code >= HTMLElements.H1 && code <= HTMLElements.H6;
+	}
+
 	private static boolean isPhrasingContent(final Info info) {
 		if (isFormattingElement(info.prop.code)) {
 			return true;
@@ -1674,12 +1795,11 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	 * The start and end tags of table parts and of the markers drop the formatting elements waiting for content
 	 * ({@link #pendingFormatting}): a cell does not take them in, and one closed inside a cell does not go on after the
 	 * table (codex review of round 22, 2026-12-08: {@code <td><p><b style="display:none">x</p></td></table>VISIBLE} hid
-	 * VISIBLE; before the lazy reopening the b came back inside the cell and its end closed it). A template keeps them
-	 * aside instead ({@link #templateFormatting}).
+	 * VISIBLE; before the lazy reopening the b came back inside the cell and its end closed it). A template and a table keep
+	 * them aside instead ({@link #formattingMarks}).
 	 */
 	private static boolean dropsPendingFormatting(final short code) {
 		switch (code) {
-		case HTMLElements.TABLE:
 		case HTMLElements.CAPTION:
 		case HTMLElements.COLGROUP:
 		case HTMLElements.COL:
@@ -1775,10 +1895,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		for (int i = this.fElementStack.top - 1; i >= 0; --i) {
 			final short code = this.fElementStack.data[i].prop.code;
 			if (code == HTMLElements.P) {
-				while (this.fElementStack.top > i) {
-					final Info info = this.fElementStack.pop();
-					this.callEndElement(info.qname, null);
-				}
+				this.closeForStart(this.fElementStack.top - i, this.fElementStack.data[i].prop);
 				return;
 			}
 			if (code == HTMLElements.BUTTON || isScopeMarker(code)) {
