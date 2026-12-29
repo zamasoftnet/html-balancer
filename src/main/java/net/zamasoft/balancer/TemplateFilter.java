@@ -34,7 +34,9 @@ public final class TemplateFilter extends DefaultFilter {
 			return false;
 		}
 		final InfoStack stack = this.balancer.fElementStack;
-		return this.depth > 0 || stack.top == 0 || stack.peek().content == Info.Content.HTML;
+		// (An svg that waits for the body tag is not on the stack yet)
+		return this.depth > 0
+				|| (stack.top == 0 || stack.peek().content == Info.Content.HTML) && !this.balancer.isForeignContentPending();
 	}
 
 	@Override

@@ -224,7 +224,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		// Budget in UTF-16 code units, including a fixed charge for each event and attribute.
 		static final int EVENT_COST = 256;
 		static final int ATTRIBUTE_COST = 64;
-		long remaining = 256 * 1024;
+		long remaining = 1024 * 1024;
 		int textRemaining = 256;
 		boolean inMetadata;
 		/** Pause between head noscripts so later metadata reaches the head before body starts (2026-12-20). */
@@ -257,7 +257,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 		// Count non-whitespace characters independently of how the scanner splits the text.
 		boolean fitsText(final XMLString text) {
-			if (!this.inMetadata) {
+			if (!this.inMetadata && this.svgDepth == 0) {
 				for (int i = 0; i < text.length(); ++i) {
 					if (!Character.isWhitespace(text.charAt(i)) && --this.textRemaining < 0) {
 						return false;
@@ -316,11 +316,11 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 
 	private void holdBodyStart(final ElementProp prop, final QName element, final XMLAttributes attrs,
 			final Augmentations augs, final boolean selfClosing) {
-		// While a head noscript is pending, tell the scanner about SVG before replay (2026-12-20, bidster.net).
+		// Tell the scanner about SVG before replay (2026-12-20, bidster.net). Until 2026-12-29 an svg outside a noscript
+		// started the body at once, and the page lost the class and the id of its body tag (copper4 round 149,
+		// aegpresents.com: a sheet of icons in the head).
 		final boolean svg = "svg".equalsIgnoreCase(element.getLocalpart());
-		if (svg && this.pendingBody.noscriptDepth == 0) {
-			this.startImplicitBody();
-		} else if (this.holdBodyEvent(this.pendingBody.startSize(element, attrs))) {
+		if (this.holdBodyEvent(this.pendingBody.startSize(element, attrs))) {
 			if (prop.code == HTMLElements.NOSCRIPT && this.pendingBody.noscriptDepth > 0) {
 				++this.pendingBody.noscriptDepth;
 			}
@@ -384,11 +384,16 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	// CDATA tests the node itself, even at a foreign node whose children are HTML (2026-12-27).
 	boolean inForeignContent() {
 		if (this.holdingBody()) {
-			return this.pendingBody.svgDepth > 0 || this.pendingBody.mathDepth > 0;
+			return this.isForeignContentPending();
 		}
 		final InfoStack stack = this.fElementStack;
 		return stack.top > 0 && (stack.peek().content != Info.Content.HTML
 				|| stack.top > 1 && stack.data[stack.top - 2].content != Info.Content.HTML);
+	}
+
+	/** Whether an open svg or math waits for the body tag. */
+	boolean isForeignContentPending() {
+		return this.holdingBody() && (this.pendingBody.svgDepth > 0 || this.pendingBody.mathDepth > 0);
 	}
 
 	public TagBalancer() {
@@ -411,15 +416,15 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		this.fElementStack.svgListener = listener;
 	}
 
-	/** Told true when the scanner is to read what follows a self-closing script or iframe as markup, or null. */
+	/** Told true when the scanner is to read what follows a self-closing element as markup, or null. */
 	private java.util.function.Consumer<Boolean> selfClosingListener;
 
 	/** Whether {@link #selfClosingListener} was last told true. */
 	private boolean selfClosingHonored;
 
 	/**
-	 * Tells {@code listener} true after a self-closing script or iframe, when neko's scanner is to read what follows
-	 * as markup, and false at the next start tag (2026-12-07, see {@link #emptyElement} and {@link SAXParser}).
+	 * Tells {@code listener} true after a self-closing script, iframe or style of an svg, when neko's scanner is to read
+	 * what follows as markup, and false at the next start tag (2026-12-07, see {@link #emptyElement} and {@link SAXParser}).
 	 */
 	void setSelfClosingListener(final java.util.function.Consumer<Boolean> listener) {
 		this.selfClosingListener = listener;
@@ -1013,8 +1018,9 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	 * after the element: on Brevo's pricing page a tag manager's {@code <iframe .../>} in the head printed
 	 * the page's markup on 34 pages, and a
 	 * {@code <script src="..."/>} printed the next script. A script and an iframe end here as before, and the scanner
-	 * is told to read what follows as markup ({@link #setSelfClosingListener}); the others, which the scanner cannot be
-	 * told, stay open and the text up to their end tag is their content.
+	 * is told to read what follows as markup ({@link #setSelfClosingListener}); the others stay open, as in browsers, and
+	 * the text up to their end tag is their content. In an svg or math element every self-closing tag ends its element
+	 * (2026-12-29: drawing programs write {@code <defs><style/></defs>}, and the rest of the page was the style sheet).
 	 * </p>
 	 */
 	public void emptyElement(final QName elem, XMLAttributes attrs, Augmentations augs) throws XNIException {
@@ -1026,8 +1032,8 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		}
 		final boolean honor;
 		if (this.readAsText(prop.code)) {
-			honor = this.selfClosingListener != null
-					&& (prop.code == HTMLElements.SCRIPT || prop.code == HTMLElements.IFRAME);
+			honor = this.selfClosingListener != null && (prop.code == HTMLElements.SCRIPT
+					|| prop.code == HTMLElements.IFRAME || this.inForeignContent());
 			if (!honor) {
 				return;
 			}

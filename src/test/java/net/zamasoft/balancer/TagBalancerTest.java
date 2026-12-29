@@ -254,6 +254,11 @@ class TagBalancerTest {
 			<p>a</p><svg><title/><path d="M0"/></svg><p>b</p> | <p>a</p><svg><title></title><path d="M0"></path></svg><p>b</p>
 			<svg><svg></svg><title/><g></g></svg><p>b</p> | <svg><svg></svg><title></title><g></g></svg><p>b</p>
 			<div><svg><title>t</title><title/></svg></div>b | <div><svg><title>t</title><title></title></svg></div>b
+			# So is a style, which svg files saved by drawing programs have; one outside svg is not (2026-12-29)
+			<p>a</p><svg><style/><path d="M0"/></svg><p>b</p> | <p>a</p><svg><style></style><path d="M0"></path></svg><p>b</p>
+			<svg><defs><style id=s /></defs><g/></svg><p>b</p> | <svg><defs><style id="s"></style></defs><g></g></svg><p>b</p>
+			<svg><style/><style>x</style></svg><p>b</p> | <svg><style></style><style>x</style></svg><p>b</p>
+			<svg><g/></svg><style/><p>b</p></style><p>c</p> | <svg><g></g></svg><style><p>b</p></style><p>c</p>
 			# The end tag of an element the balancer does not know closes the open one of its name, not the nearest unknown
 			# one: </svg> after an unclosed path closed only the path, and the rest of the document stayed in the svg
 			# (2026-11-26, Shopify's theme demo)
@@ -670,12 +675,12 @@ class TagBalancerTest {
 
 	@Test
 	void headNoscriptStopsWaitingAtTheBodyBudget() throws Exception {
-		for (final String content : java.util.List.of("x".repeat(257), "<img>".repeat(1024))) {
+		for (final String content : java.util.List.of("x".repeat(257), "<img>".repeat(4096))) {
 			this.assertBody("<head><noscript><div>" + content + "</div></noscript><body class=late>tail",
 					"[] <div>" + content + "</div>tail");
 		}
 		// Each part fits alone. Together they exhaust the same budget (2026-12-20).
-		for (final String part : java.util.List.of("x".repeat(129), "<img>".repeat(512))) {
+		for (final String part : java.util.List.of("x".repeat(129), "<img>".repeat(2048))) {
 			final String content = "<div>" + part + "</div>";
 			this.assertBody("<head>" + ("<noscript>" + content + "</noscript>").repeat(2) + "<body class=late>tail",
 					"[] " + content + content + "tail");
@@ -725,10 +730,12 @@ class TagBalancerTest {
 	@Test
 	void emptyElementsAloneAlsoBoundTheWaitForBody() throws Exception {
 		final StringBuilder images = new StringBuilder();
-		for (int i = 0; i < 1024; ++i) {
+		for (int i = 0; i < 4096; ++i) {
 			images.append("<img>");
 		}
 		this.assertBody("<head>" + images + "</head><body class=late>tail", "[] " + images + "tail");
+		final String svg = "<svg>" + "<g></g>".repeat(2048) + "</svg>";
+		this.assertBody("<head>" + svg + "</head><body class=late>tail", "[] " + svg + "tail");
 	}
 
 	/**
@@ -744,6 +751,25 @@ class TagBalancerTest {
 			""")
 	void templateInHeadKeepsTheHead(final String document, final String expected) throws Exception {
 		this.assertBody(document, expected);
+	}
+
+	/**
+	 * An svg in the head waits for the body tag, whose class and id are the body's (2026-12-29, copper4 round 149,
+	 * aegpresents.com: a sheet of icons in the head). Metadata after it stays in the head, its own does not.
+	 */
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', textBlock = """
+			<head><svg><symbol id=i><path d=M0 /></symbol></svg><style>a{}</style></head><body class=k>x | <style>a{}</style> | [class=k] <svg><symbol id="i"><path d="M0"></path></symbol></svg>x
+			<head><svg><title>g</title><style>g{}</style></svg><title>t</title></head><body id=a>x | <title>t</title> | [id=a] <svg><title>g</title><style>g{}</style></svg>x
+			<head><svg/><style>a{}</style></head><body class=k>x | <style>a{}</style> | [class=k] <svg></svg>x
+			<head><div><svg><path/></svg></div><link href=a.css></head><body class=k>x | <link href="a.css"> | [class=k] <div><svg><path></path></svg></div>x
+			<head><svg><desc>LONG</desc></svg></head><body class=k>x | '' | [class=k] <svg><desc>LONG</desc></svg>x
+			# An svg element named template is no template of HTML: what is in it stays there
+			<head><svg><template><path/><style>g{}</style></template></svg><style>a{}</style></head><body class=k>x | <style>a{}</style> | [class=k] <svg><template><path></path><style>g{}</style></template></svg>x
+			""")
+	void svgInHeadWaitsForTheBodyTag(final String document, final String head, final String body) throws Exception {
+		final String text = "long ".repeat(100).trim();
+		this.metadataAfterStrayContentGoesToTheHead(document.replace("LONG", text), head, body.replace("LONG", text));
 	}
 
 	/** A title or style whose text ends with a {@code <} ends at its end tag (see {@link #sameTreeAsChrome}). */

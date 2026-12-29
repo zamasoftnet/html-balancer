@@ -45,7 +45,7 @@ public class SAXParser extends AbstractSAXParser {
 		}
 
 		/**
-		 * Whether the scanner reads what follows a self-closing script or iframe as markup (2026-12-07, see
+		 * Whether the scanner reads what follows a self-closing element as markup (2026-12-07, see
 		 * {@link TagBalancer#emptyElement}). The scanner looks at these features right after it reports the start tag,
 		 * and the balancer turns them off again at the next start tag: a script with an end tag is read as text.
 		 */
@@ -53,6 +53,7 @@ public class SAXParser extends AbstractSAXParser {
 			final HTMLScanner scanner = this.getDocumentScanner();
 			scanner.setFeature(HTMLScanner.ALLOW_SELFCLOSING_SCRIPT, honor);
 			scanner.setFeature(HTMLScanner.ALLOW_SELFCLOSING_IFRAME, honor);
+			scanner.setFeature(HTMLScanner.ALLOW_SELFCLOSING_TAGS, honor);
 		}
 
 		protected void reset() throws XMLConfigurationException {

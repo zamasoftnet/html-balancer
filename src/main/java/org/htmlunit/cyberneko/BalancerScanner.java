@@ -31,7 +31,7 @@ public final class BalancerScanner extends HTMLScanner {
 
 	/**
 	 * For each start tag, by its number in the document: whether the scanner was told, when it reported the tag, to
-	 * read what follows a self-closing script as markup. A document reads only what it has written here itself.
+	 * read what follows a self-closing element as markup. A document reads only what it has written here itself.
 	 */
 	private final BitSet selfClosingHonored = new BitSet();
 
@@ -88,6 +88,7 @@ public final class BalancerScanner extends HTMLScanner {
 				final int result = super.scanStartElement(empty);
 				if (readAgain) {
 					BalancerScanner.this.fAllowSelfclosingScript_ = BalancerScanner.this.selfClosingHonored.get(number);
+					BalancerScanner.this.fAllowSelfclosingTags_ = BalancerScanner.this.fAllowSelfclosingScript_;
 				} else {
 					BalancerScanner.this.selfClosingHonored.set(number, BalancerScanner.this.fAllowSelfclosingScript_);
 				}
