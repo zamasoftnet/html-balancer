@@ -1693,8 +1693,8 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		if (prop.code == HTMLElements.UNKNOWN) {
 			return false;
 		}
-		final String local = element.getLocalpart() == null ? element.getRawname() : element.getLocalpart();
-		return local != null && !NAMED_END_TAGS.contains(local.toLowerCase(java.util.Locale.ROOT));
+		final String name = tagName(element);
+		return name != null && !NAMED_END_TAGS.contains(name);
 	}
 
 	/** The special elements of MathML and SVG: special only inside a math or an svg element. */
@@ -1708,7 +1708,7 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 	 * (codex review 2026-12-22: an HTML {@code <mi>} in a hidden span kept the span open over the rest of the page).
 	 */
 	private boolean isSpecial(final Info info, final int index) {
-		final String local = localName(info);
+		final String local = tagName(info.qname);
 		if (local == null || !SPECIAL.contains(local)) {
 			return false;
 		}
@@ -1722,9 +1722,13 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		return true;
 	}
 
-	private static String localName(final Info info) {
-		final String local = info.qname.getLocalpart() == null ? info.qname.getRawname() : info.qname.getLocalpart();
-		return local == null ? null : local.toLowerCase(java.util.Locale.ROOT);
+	/**
+	 * The name of a tag as the HTML Standard compares it, a prefix with it: {@code <rdf:li>} is no list item. The
+	 * Adobe metadata inside a logo ended its svg there, and was printed as text over the page (accorhotels.com, 2026-12-29).
+	 */
+	private static String tagName(final QName element) {
+		final String name = element.getRawname() == null ? element.getLocalpart() : element.getRawname();
+		return name == null ? null : name.toLowerCase(java.util.Locale.ROOT);
 	}
 
 	/** The HTML start tags that end a math or an svg left open (HTML Standard §13.2.6.5; a font only with one of its attributes). */
@@ -1737,9 +1741,8 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		if (this.fElementStack.peek().content == Info.Content.HTML) {
 			return;
 		}
-		final String local = element.getLocalpart() == null ? element.getRawname() : element.getLocalpart();
-		if (local == null || !LEAVES_FOREIGN.contains(local.toLowerCase(java.util.Locale.ROOT))
-				&& !("font".equalsIgnoreCase(local) && htmlFont(attrs))) {
+		final String name = tagName(element);
+		if (name == null || !LEAVES_FOREIGN.contains(name) && !("font".equals(name) && htmlFont(attrs))) {
 			return;
 		}
 		// Stopping at a nested svg still traps the following HTML in the picture (2026-12-27).
@@ -1766,8 +1769,8 @@ public class TagBalancer implements XMLDocumentFilter, HTMLComponent {
 		if (isFormattingElement(info.prop.code)) {
 			return true;
 		}
-		final String local = info.qname.getLocalpart() == null ? info.qname.getRawname() : info.qname.getLocalpart();
-		return local != null && OTHER_PHRASING.contains(local.toLowerCase(java.util.Locale.ROOT));
+		final String name = tagName(info.qname);
+		return name != null && OTHER_PHRASING.contains(name);
 	}
 
 	/**

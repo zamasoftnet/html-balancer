@@ -68,6 +68,20 @@ class ForeignContentTest {
 		assertEquals("body", trace.tailParent, "Breakout should leave both SVG roots");
 	}
 
+	/** A prefixed name is no HTML element: the metadata in a logo ended its picture and came out as text (2026-12-29). */
+	@Test
+	void prefixedNames() throws Exception {
+		for (String name : new String[] { "li", "p", "font", "table" }) {
+			var trace = parse(new SAXParser(), "<body><svg><metadata><rdf:" + name + " size='1'>Z</rdf:" + name
+					+ "></metadata></svg>");
+			assertEquals("rdf:" + name, trace.tailParent, "The metadata should stay in the picture");
+		}
+		var trace = parse(new SAXParser(), "<body><svg><metadata><rdf:li>x</rdf:li></metadata></svg>Z");
+		assertEquals("body", trace.tailParent, "The text after the picture is outside of it");
+		trace = parse(new SAXParser(), "<body><svg><metadata><li>Z");
+		assertEquals("li", trace.tailParent, "A plain list item");
+	}
+
 	/** Formatting interrupted by a table was lost after its last row (2026-12-28). */
 	@Test
 	void tableBoundary() throws Exception {
